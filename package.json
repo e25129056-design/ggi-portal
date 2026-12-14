@@ -1,0 +1,2 @@
+{"name":"ggi","private":true,"workspaces":["server","client"],
+"scripts":{"build":"npm run build -w client && npm run build -w server","start":"npm start -w server","create-admin":"npm run create-admin -w server","test":"npm test -w server","dev:server":"npm run dev -w server","dev:client":"npm run dev -w client"}}
