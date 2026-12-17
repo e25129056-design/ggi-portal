@@ -1,0 +1,1209 @@
+import { FormEvent, useEffect, useState } from 'react';
+import {
+  ArrowRight,
+  BookOpen,
+  Calendar,
+  CheckCircle2,
+  FileCheck2,
+  GraduationCap,
+  Mail,
+  MapPin,
+  Menu,
+  Phone,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import { api, AWARD_LEVELS, downloadAuthenticatedPdf, formatDate, formatMoney, STUDY_MODES, uploadFile, User } from '../lib/api';
+import { GGILogo, Modal, StatusText } from '../components/Shell';
+
+export type PublicPage =
+  | 'home'
+  | 'about'
+  | 'programmes'
+  | 'admissions'
+  | 'research'
+  | 'news'
+  | 'contact'
+  | 'privacy'
+  | 'terms'
+  | 'verify';
+
+export function PublicSite({
+  page,
+  verifyCode,
+  user,
+  onNavigate,
+  onOpenAuth,
+  onSignOut,
+}: {
+  page: PublicPage;
+  verifyCode?: string;
+  user: User | null;
+  onNavigate: (p: PublicPage, code?: string) => void;
+  onOpenAuth: (mode: 'login' | 'register') => void;
+  onSignOut: () => void;
+}) {
+  const [data, setData] = useState<any>(null);
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const [selectedProg, setSelectedProg] = useState<any>(null);
+  const [progSearch, setProgSearch] = useState('');
+  const [progSchool, setProgSchool] = useState('');
+  const [progLevel, setProgLevel] = useState('');
+  const [progMode, setProgMode] = useState('');
+  const [openFaq, setOpenFaq] = useState<string | null>(null);
+
+  // Newsletter & Contact
+  const [newsletterMsg, setNewsletterMsg] = useState('');
+  const [contactMsg, setContactMsg] = useState('');
+  const [contactErr, setContactErr] = useState('');
+
+  // Verify
+  const [vInput, setVInput] = useState(verifyCode || '');
+  const [vResult, setVResult] = useState<any>(null);
+  const [vErr, setVErr] = useState('');
+
+  // Applicant portal state (when signed in as Applicant on Admissions/Apply)
+  const [myApps, setMyApps] = useState<any[]>([]);
+  const [appDocs, setAppDocs] = useState<{ name: string; url: string }[]>([]);
+  const [appMsg, setAppMsg] = useState('');
+  const [appErr, setAppErr] = useState('');
+
+  useEffect(() => {
+    api('/public/overview').then(setData).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (verifyCode) {
+      setVInput(verifyCode);
+      api(`/verify/${encodeURIComponent(verifyCode)}`)
+        .then(setVResult)
+        .catch((e) => setVErr(e.message));
+    }
+  }, [verifyCode]);
+
+  const loadApplicantApps = () => {
+    if (user && user.role === 'Applicant') {
+      api<any[]>('/applicant/applications').then(setMyApps).catch(() => {});
+    }
+  };
+  useEffect(loadApplicantApps, [user]);
+
+  const inst = data?.institutional ?? {
+    name: 'Global Graduate Institute',
+    shortName: 'GGI',
+    motto: 'Knowledge, Leadership and Excellence',
+    contactEmail: 'admissions@ggi.edu.example',
+    phone: '+44 (0) 20 7946 0192',
+    address: 'Academic Senate House, Global Online Campus',
+    applicationFee: 75,
+    currency: 'USD',
+  };
+  const schools: any[] = data?.schools ?? [];
+  const programmes: any[] = data?.programmes ?? [];
+  const cms: any[] = data?.cms ?? [];
+
+  const aboutItems = cms.filter((c) => c.section === 'about');
+  const researchItems = cms.filter((c) => c.section === 'research');
+  const newsItems = cms.filter((c) => c.section === 'news');
+  const faqItems = cms.filter((c) => c.section === 'faq');
+  const testimonials = cms.filter((c) => c.section === 'testimonial');
+
+  const schoolName = (sid: string) => schools.find((s) => String(s._id) === String(sid))?.name || 'Academic School';
+
+  const filteredProgrammes = programmes.filter((p) => {
+    if (progSchool && String(p.school) !== progSchool) return false;
+    if (progLevel && p.awardLevel !== progLevel) return false;
+    if (progMode && p.studyMode !== progMode) return false;
+    if (progSearch) {
+      const q = progSearch.toLowerCase();
+      return p.name.toLowerCase().includes(q) || (p.code || '').toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q);
+    }
+    return true;
+  });
+
+  async function handleNewsletter(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setNewsletterMsg('');
+    const form = e.currentTarget;
+    const email = String(new FormData(form).get('email') || '');
+    try {
+      const r: any = await api('/public/newsletter', { email });
+      form.reset();
+      setNewsletterMsg(r.message || 'Subscribed.');
+    } catch (err) {
+      setNewsletterMsg((err as Error).message);
+    }
+  }
+
+  async function handleContact(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setContactErr('');
+    setContactMsg('');
+    const form = e.currentTarget;
+    try {
+      const r: any = await api('/public/contact', Object.fromEntries(new FormData(form)));
+      form.reset();
+      setContactMsg(r.message || 'Message received.');
+    } catch (err) {
+      setContactErr((err as Error).message);
+    }
+  }
+
+  async function handleVerify(e: FormEvent) {
+    e.preventDefault();
+    setVErr('');
+    setVResult(null);
+    if (!vInput.trim()) return;
+    try {
+      const r = await api(`/verify/${encodeURIComponent(vInput.trim())}`);
+      setVResult(r);
+    } catch (err) {
+      setVErr((err as Error).message);
+    }
+  }
+
+  async function handleUploadAppDoc(file: File) {
+    setAppErr('');
+    try {
+      const up = await uploadFile(file);
+      setAppDocs((prev) => [...prev, { name: up.originalName, url: up.url }]);
+    } catch (err) {
+      setAppErr((err as Error).message);
+    }
+  }
+
+  async function handleSubmitApplication(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setAppErr('');
+    setAppMsg('');
+    const form = e.currentTarget;
+    const raw = Object.fromEntries(new FormData(form));
+    try {
+      await api('/applicant/applications', { ...raw, documents: appDocs });
+      form.reset();
+      setAppDocs([]);
+      setAppMsg('Application submitted successfully. Track its progress below.');
+      loadApplicantApps();
+    } catch (err) {
+      setAppErr((err as Error).message);
+    }
+  }
+
+  const navLinks: { id: PublicPage; label: string }[] = [
+    { id: 'home', label: 'Home' },
+    { id: 'about', label: 'About GGI' },
+    { id: 'programmes', label: 'Programmes' },
+    { id: 'admissions', label: 'Admissions' },
+    { id: 'research', label: 'Research' },
+    { id: 'news', label: 'News' },
+    { id: 'contact', label: 'Contact' },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#fbf8ef] text-[#252a33]">
+      {/* Top Bar (Clean 3-Zone Contract) */}
+      <header className="sticky top-0 z-40 bg-white border-b border-slate-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
+          <button
+            type="button"
+            onClick={() => onNavigate('home')}
+            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
+          >
+            <GGILogo size={34} />
+            <span className="font-serif text-xl font-bold text-[#0b1f4b] tracking-tight whitespace-nowrap">
+              Global Graduate Institute
+            </span>
+          </button>
+
+          <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-600" aria-label="Main navigation">
+            {navLinks.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                onClick={() => onNavigate(l.id)}
+                className={`whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 ${
+                  page === l.id ? 'border-[#c9a227] text-[#0b1f4b] font-semibold' : 'border-transparent hover:text-[#0b1f4b]'
+                }`}
+              >
+                {l.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('admissions')}
+              className="hidden sm:inline-flex items-center px-4 py-2 rounded bg-[#c9a227] hover:bg-[#b5901f] text-[#0b1f4b] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+            >
+              Apply Now
+            </button>
+            {user ? (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="px-4 py-2 rounded bg-[#0b1f4b] hover:bg-[#163475] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+              >
+                Sign Out ({user.role})
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onOpenAuth('login')}
+                className="px-4 py-2 rounded bg-[#0b1f4b] hover:bg-[#163475] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+              >
+                Student Login
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setMobileMenu((v) => !v)}
+              aria-label="Toggle mobile menu"
+              className="lg:hidden p-2 rounded text-slate-700 hover:bg-slate-100"
+            >
+              {mobileMenu ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
+        </div>
+
+        {mobileMenu && (
+          <div className="lg:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1">
+            {navLinks.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                onClick={() => {
+                  onNavigate(l.id);
+                  setMobileMenu(false);
+                }}
+                className={`block w-full text-left px-3 py-2 rounded text-sm ${
+                  page === l.id ? 'bg-[#fbf8ef] text-[#0b1f4b] font-semibold' : 'text-slate-700'
+                }`}
+              >
+                {l.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate('verify');
+                setMobileMenu(false);
+              }}
+              className="block w-full text-left px-3 py-2 rounded text-sm text-slate-700"
+            >
+              Verify Document
+            </button>
+          </div>
+        )}
+      </header>
+
+      <main className="flex-1">
+        {/* ==================== HOME PAGE ==================== */}
+        {page === 'home' && (
+          <>
+            {/* Hero */}
+            <section className="relative bg-[#0b1f4b] text-white overflow-hidden">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
+                <div className="lg:col-span-6 flex flex-col justify-center">
+                  <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#e7cf82]">
+                    {inst.motto}
+                  </p>
+                  <h1 className="mt-3 text-4xl sm:text-5xl font-bold text-white leading-[1.12]">
+                    Advance Your Future Through Postgraduate Education
+                  </h1>
+                  <p className="mt-5 text-base sm:text-lg text-slate-200 leading-relaxed max-w-xl">
+                    Global Graduate Institute delivers rigorous master’s, postgraduate diploma, certificate, and doctoral pathways across an integrated digital learning and academic governance platform.
+                  </p>
+                  <div className="mt-8 flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('admissions')}
+                      className="px-6 py-3 rounded bg-[#c9a227] hover:bg-[#b5901f] text-[#0b1f4b] text-sm font-semibold whitespace-nowrap transition-colors"
+                    >
+                      Apply Now
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('programmes')}
+                      className="px-6 py-3 rounded border border-white/30 hover:bg-white/10 text-white text-sm font-semibold whitespace-nowrap transition-colors"
+                    >
+                      Explore Programmes
+                    </button>
+                  </div>
+                </div>
+                <div className="lg:col-span-6">
+                  <div className="h-72 sm:h-96 lg:h-full min-h-[340px] rounded-lg overflow-hidden border border-white/15 bg-[#071535] relative">
+                    <img
+                      src="/assets/images/hero_campus_graduates_1797275953593.jpg"
+                      alt="Postgraduate scholars at Global Graduate Institute"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Institutional Highlights Strip */}
+            <section className="bg-white border-b border-slate-200">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {[
+                  { icon: <GraduationCap className="w-5 h-5" />, title: 'Postgraduate Focus', desc: `${programmes.length || 4} active postgraduate pathways across ${schools.length || 4} schools` },
+                  { icon: <BookOpen className="w-5 h-5" />, title: 'Structured LMS', desc: 'Weekly seminars, digital libraries, timed assessments, and research supervision' },
+                  { icon: <ShieldCheck className="w-5 h-5" />, title: 'Academic Integrity', desc: 'Multi-stage senate grade approval and tamper-evident QR verification' },
+                  { icon: <Calendar className="w-5 h-5" />, title: 'Flexible Delivery', desc: 'Online full-time, part-time, blended executive, and research modes' },
+                ].map((h) => (
+                  <div key={h.title} className="flex items-start gap-3.5">
+                    <div className="p-2.5 rounded-md bg-[#fbf8ef] border border-[#e6dcc0] text-[#0b1f4b] shrink-0">{h.icon}</div>
+                    <div>
+                      <h2 className="text-base font-bold text-[#0b1f4b]">{h.title}</h2>
+                      <p className="mt-1 text-xs text-slate-600 leading-relaxed">{h.desc}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* Featured Postgraduate Programmes */}
+            <section className="max-w-7xl mx-auto px-4 sm:px-6 py-14">
+              <div className="flex items-end justify-between gap-4 mb-8">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Academic Directory</p>
+                  <h2 className="mt-1 text-3xl font-bold text-[#0b1f4b]">Featured Postgraduate Programmes</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('programmes')}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2447a8] hover:underline whitespace-nowrap shrink-0"
+                >
+                  View all programmes <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                {programmes.slice(0, 4).map((p) => (
+                  <article key={p._id} className="bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col">
+                    <div className="h-44 bg-[#0b1f4b] overflow-hidden">
+                      <img
+                        src={p.imageUrl || '/assets/images/programme_business_exec_1797275954838.jpg'}
+                        alt={p.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="p-5 flex-1 flex flex-col">
+                      <div className="text-xs text-slate-500">
+                        {p.awardLevel} · {p.duration}
+                      </div>
+                      <h3 className="mt-1.5 text-lg font-bold text-[#0b1f4b] leading-snug">{p.name}</h3>
+                      <p className="mt-2 text-xs text-slate-600 line-clamp-3 flex-1">{p.description}</p>
+                      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                        <span className="font-mono text-[#0b1f4b] font-semibold tabular-nums">{p.credits} Credits</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedProg(p);
+                            onNavigate('programmes');
+                          }}
+                          className="font-semibold text-[#2447a8] hover:underline"
+                        >
+                          Details &rarr;
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+
+            {/* Academic Faculties & Schools + Why Choose GGI */}
+            <section className="bg-white border-y border-slate-200 py-14">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10">
+                <div className="lg:col-span-7">
+                  <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Faculties &amp; Schools</p>
+                  <h2 className="mt-1 text-3xl font-bold text-[#0b1f4b]">Academic Schools</h2>
+                  <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {schools.map((s, idx) => (
+                      <div key={s._id} className="p-5 rounded-lg border border-slate-200 bg-[#fbf8ef]">
+                        <div className="text-xs font-mono text-slate-500">
+                          0{idx + 1}. {s.code || 'SCHOOL'}
+                        </div>
+                        <h3 className="mt-1 text-base font-bold text-[#0b1f4b]">{s.name}</h3>
+                        <p className="mt-2 text-xs text-slate-600 leading-relaxed">{s.description}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="lg:col-span-5 flex flex-col justify-between bg-[#0b1f4b] text-white rounded-lg p-7">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-widest text-[#e7cf82]">Why Choose GGI</p>
+                    <h2 className="mt-2 text-2xl font-bold text-white">Built for Postgraduate Rigour</h2>
+                    <ul className="mt-5 space-y-3 text-sm text-slate-200">
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-[#c9a227] shrink-0 mt-0.5" />
+                        <span>Direct supervision on dissertations, milestones, and applied research.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-[#c9a227] shrink-0 mt-0.5" />
+                        <span>Transparent GPA rules, examination audit trails, and independent results approval.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-[#c9a227] shrink-0 mt-0.5" />
+                        <span>Instant public verification of transcripts and certificates via QR registry.</span>
+                      </li>
+                    </ul>
+                  </div>
+                  <div className="mt-8 pt-5 border-t border-white/15 flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('verify')}
+                      className="text-xs font-semibold text-[#e7cf82] hover:underline"
+                    >
+                      Verify an Issued Document &rarr;
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('about')}
+                      className="px-4 py-2 rounded bg-white/10 hover:bg-white/20 text-xs font-semibold text-white"
+                    >
+                      About GGI
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Research & Admissions Split */}
+            <section className="max-w-7xl mx-auto px-4 sm:px-6 py-14 grid grid-cols-1 lg:grid-cols-2 gap-8">
+              <div className="bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col">
+                <img
+                  src="/assets/images/research_innovation_hall_1797275954906.jpg"
+                  alt="GGI Research Library"
+                  referrerPolicy="no-referrer"
+                  className="h-52 w-full object-cover"
+                />
+                <div className="p-6 flex-1 flex flex-col justify-between">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Research &amp; Innovation</p>
+                    <h2 className="mt-1 text-2xl font-bold text-[#0b1f4b]">Scholarly Inquiry &amp; Supervision</h2>
+                    <p className="mt-2 text-sm text-slate-600">
+                      Master’s dissertations and doctoral research tracks are supported by milestone tracking, supervisor feedback, and structured ethics reviews.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('research')}
+                    className="mt-5 self-start text-sm font-semibold text-[#2447a8] hover:underline"
+                  >
+                    Explore Research Clusters &rarr;
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-lg p-6 flex flex-col justify-between">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">News &amp; Announcements</p>
+                  <h2 className="mt-1 text-2xl font-bold text-[#0b1f4b]">Latest Institutional Updates</h2>
+                  <div className="mt-4 divide-y divide-slate-100">
+                    {newsItems.slice(0, 3).map((n) => (
+                      <div key={n._id} className="py-3">
+                        <div className="text-xs text-slate-500">
+                          {n.category || 'Announcement'} · <span className="tabular-nums">{formatDate(n.date || n.createdAt)}</span>
+                        </div>
+                        <h3 className="text-base font-bold text-[#0b1f4b] mt-0.5">{n.title}</h3>
+                        <p className="text-xs text-slate-600 mt-1">{n.summary}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('news')}
+                  className="mt-4 self-start text-sm font-semibold text-[#2447a8] hover:underline"
+                >
+                  View All News &amp; Calendar &rarr;
+                </button>
+              </div>
+            </section>
+
+            {/* Verified CMS Testimonials (only if published by Admin) */}
+            {testimonials.length > 0 && (
+              <section className="bg-white border-t border-slate-200 py-14">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6">
+                  <h2 className="text-2xl font-bold text-[#0b1f4b] mb-6">Scholars &amp; Alumni Perspectives</h2>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    {testimonials.map((t) => (
+                      <blockquote key={t._id} className="p-5 rounded-lg border border-slate-200 bg-[#fbf8ef]">
+                        <p className="text-sm text-slate-700 leading-relaxed">“{t.body}”</p>
+                        <footer className="mt-3 text-xs font-semibold text-[#0b1f4b]">
+                          {t.author || t.title} {t.category ? `· ${t.category}` : ''}
+                        </footer>
+                      </blockquote>
+                    ))}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* FAQ + Newsletter */}
+            <section className="bg-white border-t border-slate-200 py-14">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10">
+                <div className="lg:col-span-7">
+                  <h2 className="text-2xl font-bold text-[#0b1f4b] mb-4">Frequently Asked Questions</h2>
+                  <div className="divide-y divide-slate-200 border-y border-slate-200">
+                    {faqItems.map((f) => {
+                      const open = openFaq === f._id;
+                      return (
+                        <div key={f._id} className="py-3">
+                          <button
+                            type="button"
+                            onClick={() => setOpenFaq(open ? null : f._id)}
+                            className="w-full flex items-center justify-between text-left text-sm font-semibold text-[#0b1f4b] py-1"
+                          >
+                            <span>{f.title}</span>
+                            <span className="text-slate-500 text-lg leading-none">{open ? '−' : '+'}</span>
+                          </button>
+                          {open && <p className="mt-2 text-sm text-slate-600 leading-relaxed">{f.body}</p>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="lg:col-span-5">
+                  <div className="p-6 rounded-lg border border-slate-200 bg-[#fbf8ef]">
+                    <h2 className="text-xl font-bold text-[#0b1f4b]">Subscribe to Academic Updates</h2>
+                    <p className="mt-1 text-xs text-slate-600">
+                      Receive admissions intake dates, research calls, and institutional announcements.
+                    </p>
+                    <form onSubmit={handleNewsletter} className="mt-4 flex gap-2">
+                      <input
+                        name="email"
+                        type="email"
+                        required
+                        placeholder="you@example.com"
+                        className="flex-1 rounded border border-slate-300 bg-white px-3 py-2 text-sm"
+                      />
+                      <button className="px-4 py-2 rounded bg-[#0b1f4b] hover:bg-[#163475] text-white text-xs font-semibold whitespace-nowrap">
+                        Subscribe
+                      </button>
+                    </form>
+                    {newsletterMsg && <p className="mt-2 text-xs text-[#0b1f4b] font-medium">{newsletterMsg}</p>}
+                  </div>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
+
+        {/* ==================== ABOUT GGI ==================== */}
+        {page === 'about' && (
+          <section className="max-w-5xl mx-auto px-4 sm:px-6 py-12 space-y-8">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Institutional Profile</p>
+              <h1 className="mt-1 text-4xl font-bold text-[#0b1f4b]">About Global Graduate Institute</h1>
+              <p className="mt-2 text-base text-slate-600 font-serif italic">{inst.motto}</p>
+            </div>
+            <div className="p-5 rounded-lg border border-slate-200 bg-white text-sm text-slate-700 leading-relaxed">
+              <strong className="text-[#0b1f4b]">Governance &amp; Accreditation Transparency Notice:</strong> {inst.notice}
+            </div>
+            <div className="space-y-6">
+              {aboutItems.map((item) => (
+                <article key={item._id} className="bg-white border border-slate-200 rounded-lg p-6">
+                  <div className="text-xs font-semibold text-[#2447a8] uppercase tracking-wider">{item.category}</div>
+                  <h2 className="mt-1 text-2xl font-bold text-[#0b1f4b]">{item.title}</h2>
+                  <p className="mt-2 text-sm font-medium text-slate-700">{item.summary}</p>
+                  <p className="mt-3 text-sm text-slate-600 whitespace-pre-line leading-relaxed">{item.body}</p>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ==================== PROGRAMMES DIRECTORY ==================== */}
+        {page === 'programmes' && (
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Postgraduate Catalogue</p>
+                <h1 className="mt-1 text-4xl font-bold text-[#0b1f4b]">Academic Programmes</h1>
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-lg p-4 mb-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <label className="block text-xs font-medium text-slate-600">
+                Search Programmes
+                <div className="relative mt-1">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    value={progSearch}
+                    onChange={(e) => setProgSearch(e.target.value)}
+                    placeholder="Title or code..."
+                    className="w-full rounded border border-slate-300 pl-9 pr-3 py-2 text-sm"
+                  />
+                </div>
+              </label>
+              <label className="block text-xs font-medium text-slate-600">
+                School / Faculty
+                <select value={progSchool} onChange={(e) => setProgSchool(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm">
+                  <option value="">All Schools</option>
+                  {schools.map((s) => (
+                    <option key={s._id} value={s._id}>{s.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs font-medium text-slate-600">
+                Award Level
+                <select value={progLevel} onChange={(e) => setProgLevel(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm">
+                  <option value="">All Award Levels</option>
+                  {AWARD_LEVELS.map((l) => (
+                    <option key={l} value={l}>{l}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs font-medium text-slate-600">
+                Study Mode
+                <select value={progMode} onChange={(e) => setProgMode(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm">
+                  <option value="">All Study Modes</option>
+                  {STUDY_MODES.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {filteredProgrammes.map((p) => (
+                <article key={p._id} className="bg-white border border-slate-200 rounded-lg p-6 flex flex-col justify-between">
+                  <div>
+                    <div className="text-xs text-slate-500">
+                      {p.awardLevel} · {schoolName(p.school)} · {p.studyMode}
+                    </div>
+                    <h2 className="mt-1.5 text-2xl font-bold text-[#0b1f4b]">{p.name}</h2>
+                    <p className="mt-2 text-sm text-slate-600 leading-relaxed">{p.description}</p>
+                    <dl className="mt-4 grid grid-cols-3 gap-3 py-3 border-y border-slate-100 text-xs">
+                      <div>
+                        <dt className="text-slate-500">Duration</dt>
+                        <dd className="font-semibold text-[#0b1f4b] mt-0.5">{p.duration}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-slate-500">Credits</dt>
+                        <dd className="font-semibold text-[#0b1f4b] mt-0.5 tabular-nums">{p.credits} Credits ({p.semesters} Sem)</dd>
+                      </div>
+                      <div>
+                        <dt className="text-slate-500">Tuition</dt>
+                        <dd className="font-semibold text-[#0b1f4b] mt-0.5 tabular-nums">{formatMoney(p.tuitionFee, p.currency)}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                  <div className="mt-4 flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedProg(p)}
+                      className="text-sm font-semibold text-[#2447a8] hover:underline"
+                    >
+                      View Curriculum &amp; Requirements
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('admissions')}
+                      className="px-4 py-2 rounded bg-[#0b1f4b] hover:bg-[#163475] text-white text-xs font-semibold"
+                    >
+                      Apply Now
+                    </button>
+                  </div>
+                </article>
+              ))}
+              {!filteredProgrammes.length && (
+                <div className="md:col-span-2 bg-white border border-slate-200 rounded-lg p-8 text-center text-sm text-slate-600">
+                  No programmes match your current filters.
+                </div>
+              )}
+            </div>
+
+            <Modal open={Boolean(selectedProg)} title={selectedProg?.name || 'Programme Details'} onClose={() => setSelectedProg(null)}>
+              {selectedProg && (
+                <div className="space-y-4 text-sm">
+                  <div className="text-xs text-slate-500">
+                    {selectedProg.awardLevel} · {schoolName(selectedProg.school)} · {selectedProg.studyMode} · {selectedProg.duration}
+                  </div>
+                  <p className="text-slate-700 leading-relaxed">{selectedProg.description}</p>
+                  <div>
+                    <h4 className="font-semibold text-[#0b1f4b]">Admission Requirements</h4>
+                    <p className="mt-1 text-slate-600">{selectedProg.admissionRequirements || 'Recognised bachelor degree or equivalent.'}</p>
+                  </div>
+                  <div>
+                    <h4 className="font-semibold text-[#0b1f4b]">Tuition &amp; Fees</h4>
+                    <p className="mt-1 text-slate-600 tabular-nums">{formatMoney(selectedProg.tuitionFee, selectedProg.currency)} total programme tuition.</p>
+                  </div>
+                  {Array.isArray(selectedProg.curriculum) && selectedProg.curriculum.length > 0 && (
+                    <div>
+                      <h4 className="font-semibold text-[#0b1f4b] mb-2">Curriculum Structure</h4>
+                      <table className="w-full text-xs border border-slate-200">
+                        <thead className="bg-slate-50 text-slate-600">
+                          <tr>
+                            <th className="p-2 text-left">Code</th>
+                            <th className="p-2 text-left">Module Title</th>
+                            <th className="p-2 text-right">Sem</th>
+                            <th className="p-2 text-right">Credits</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {selectedProg.curriculum.map((m: any) => (
+                            <tr key={m.code}>
+                              <td className="p-2 font-mono">{m.code}</td>
+                              <td className="p-2">{m.title}</td>
+                              <td className="p-2 text-right tabular-nums">{m.semesterNumber}</td>
+                              <td className="p-2 text-right tabular-nums">{m.credits}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  <div className="pt-3 border-t border-slate-200 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedProg(null);
+                        onNavigate('admissions');
+                      }}
+                      className="px-5 py-2.5 rounded bg-[#c9a227] text-[#0b1f4b] text-xs font-semibold"
+                    >
+                      Proceed to Admissions
+                    </button>
+                  </div>
+                </div>
+              )}
+            </Modal>
+          </section>
+        )}
+
+        {/* ==================== ADMISSIONS & ONLINE APPLICATION ==================== */}
+        {page === 'admissions' && (
+          <section className="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-10">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Postgraduate Admissions</p>
+              <h1 className="mt-1 text-4xl font-bold text-[#0b1f4b]">Admissions &amp; Online Application</h1>
+              <p className="mt-2 text-sm text-slate-600 max-w-2xl">
+                Create an applicant account to submit your postgraduate application, upload academic transcripts, track admission review decisions, and download your offer letter.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="bg-white border border-slate-200 rounded-lg p-5">
+                <div className="text-xs font-mono text-[#2447a8]">01. Requirements</div>
+                <h2 className="mt-1 text-lg font-bold text-[#0b1f4b]">Entry Criteria</h2>
+                <p className="mt-2 text-xs text-slate-600 leading-relaxed">
+                  Recognised undergraduate degree (or equivalent professional qualification for executive tracks), official transcript, and statement of purpose.
+                </p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-5">
+                <div className="text-xs font-mono text-[#2447a8]">02. Application Fee</div>
+                <h2 className="mt-1 text-lg font-bold text-[#0b1f4b] tabular-nums">{formatMoney(inst.applicationFee, inst.currency)}</h2>
+                <p className="mt-2 text-xs text-slate-600 leading-relaxed">
+                  Non-refundable assessment fee per application cycle, settled via the institutional finance desk upon submission.
+                </p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-5">
+                <div className="text-xs font-mono text-[#2447a8]">03. Enrolment</div>
+                <h2 className="mt-1 text-lg font-bold text-[#0b1f4b]">Offer &amp; Activation</h2>
+                <p className="mt-2 text-xs text-slate-600 leading-relaxed">
+                  Approved applicants receive an official provisional offer letter PDF and are activated with a GGI Student ID for semester registration.
+                </p>
+              </div>
+            </div>
+
+            {!user || user.role !== 'Applicant' ? (
+              <div className="bg-white border border-slate-200 rounded-lg p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+                <div>
+                  <h2 className="text-2xl font-bold text-[#0b1f4b]">Applicant Portal Access</h2>
+                  <p className="mt-1 text-sm text-slate-600">
+                    Sign in to an existing applicant account or register a new applicant profile to complete the online application form.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth('register')}
+                    className="px-5 py-2.5 rounded bg-[#c9a227] hover:bg-[#b5901f] text-[#0b1f4b] text-xs font-semibold"
+                  >
+                    Create Applicant Account
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth('login')}
+                    className="px-5 py-2.5 rounded bg-[#0b1f4b] hover:bg-[#163475] text-white text-xs font-semibold"
+                  >
+                    Applicant Sign In
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-8">
+                {/* Application Status Tracker */}
+                <div className="bg-white border border-slate-200 rounded-lg p-6">
+                  <h2 className="text-2xl font-bold text-[#0b1f4b] mb-4">Your Applications ({user.name})</h2>
+                  {myApps.length ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
+                          <tr>
+                            <th className="py-2.5 text-left">App No.</th>
+                            <th className="py-2.5 text-left">Programme</th>
+                            <th className="py-2.5 text-left">Intake</th>
+                            <th className="py-2.5 text-left">Status</th>
+                            <th className="py-2.5 text-left">Decision Notes</th>
+                            <th className="py-2.5 text-right">Offer Letter</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {myApps.map((a) => (
+                            <tr key={a._id}>
+                              <td className="py-3 font-mono text-xs">{a.applicationNumber}</td>
+                              <td className="py-3 font-medium text-[#0b1f4b]">{a.programmeName}</td>
+                              <td className="py-3 text-xs text-slate-600">{a.intakeTerm}</td>
+                              <td className="py-3"><StatusText status={a.status} /></td>
+                              <td className="py-3 text-xs text-slate-600">{a.decisionNotes || '—'}</td>
+                              <td className="py-3 text-right">
+                                {a.offerLetterCode ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => downloadAuthenticatedPdf(`/api/applicant/offer/${a.offerLetterCode}/pdf`, `Offer-${a.applicationNumber}.pdf`).catch((e) => setAppErr(e.message))}
+                                    className="text-xs font-semibold text-[#2447a8] hover:underline"
+                                  >
+                                    Download Offer PDF
+                                  </button>
+                                ) : (
+                                  <span className="text-xs text-slate-400">Pending</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-600">You have not submitted an application yet. Use the form below to apply.</p>
+                  )}
+                </div>
+
+                {/* Online Application Form */}
+                <form onSubmit={handleSubmitApplication} className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
+                  <h2 className="text-2xl font-bold text-[#0b1f4b]">Submit New Postgraduate Application</h2>
+                  {appMsg && <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded p-3">{appMsg}</p>}
+                  {appErr && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded p-3">{appErr}</p>}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Programme
+                      <select name="programmeId" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm">
+                        {programmes.map((p) => (
+                          <option key={p._id} value={p._id}>{p.name} ({p.awardLevel})</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Study Mode
+                      <select name="studyMode" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm">
+                        {STUDY_MODES.map((m) => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Intake Term
+                      <input name="intakeTerm" defaultValue="Autumn 2026" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+                    </label>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Phone Number
+                      <input name="phone" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+                    </label>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Date of Birth
+                      <input name="dob" type="date" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+                    </label>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Nationality
+                      <input name="nationality" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+                    </label>
+                    <label className="block text-xs font-medium text-slate-700 sm:col-span-2 lg:col-span-3">
+                      Residential Address
+                      <input name="address" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+                    </label>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Previous Institution
+                      <input name="previousInstitution" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+                    </label>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Highest Qualification
+                      <input name="qualification" required placeholder="e.g. BSc Honours" className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+                    </label>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Prior GPA / Classification
+                      <input name="gpaScore" required placeholder="e.g. 3.6 / 4.0" className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+                    </label>
+                  </div>
+
+                  <label className="block text-xs font-medium text-slate-700">
+                    Personal &amp; Research Statement
+                    <textarea name="personalStatement" rows={4} required minLength={20} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+                  </label>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Supporting Documents (PDF, DOC, JPG/PNG, max 5 MB)
+                    </label>
+                    <input
+                      type="file"
+                      accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleUploadAppDoc(f);
+                      }}
+                      className="text-xs text-slate-600"
+                    />
+                    {appDocs.length > 0 && (
+                      <ul className="mt-2 space-y-1 text-xs text-slate-700">
+                        {appDocs.map((d, i) => (
+                          <li key={i}>Attached: {d.name}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <button className="px-6 py-2.5 rounded bg-[#0b1f4b] hover:bg-[#163475] text-white text-sm font-semibold">
+                    Submit Application
+                  </button>
+                </form>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* ==================== RESEARCH ==================== */}
+        {page === 'research' && (
+          <section className="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-8">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Scholarly Inquiry</p>
+              <h1 className="mt-1 text-4xl font-bold text-[#0b1f4b]">Research &amp; Innovation</h1>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {researchItems.map((r) => (
+                <article key={r._id} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                  {r.imageUrl && <img src={r.imageUrl} alt={r.title} referrerPolicy="no-referrer" className="h-52 w-full object-cover" />}
+                  <div className="p-6">
+                    <div className="text-xs text-[#2447a8] font-semibold">{r.category}</div>
+                    <h2 className="mt-1 text-2xl font-bold text-[#0b1f4b]">{r.title}</h2>
+                    <p className="mt-2 text-sm text-slate-700">{r.summary}</p>
+                    <p className="mt-3 text-sm text-slate-600 leading-relaxed">{r.body}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ==================== NEWS & EVENTS ==================== */}
+        {page === 'news' && (
+          <section className="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-10">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Institutional Dispatch</p>
+              <h1 className="mt-1 text-4xl font-bold text-[#0b1f4b]">News, Announcements &amp; Academic Events</h1>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {newsItems.map((n) => (
+                <article key={n._id} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                  {n.imageUrl && <img src={n.imageUrl} alt={n.title} referrerPolicy="no-referrer" className="h-48 w-full object-cover" />}
+                  <div className="p-6">
+                    <div className="text-xs text-slate-500">
+                      {n.category || 'News'} · <span className="tabular-nums">{formatDate(n.date || n.createdAt)}</span>
+                    </div>
+                    <h2 className="mt-1 text-2xl font-bold text-[#0b1f4b]">{n.title}</h2>
+                    <p className="mt-2 text-sm font-medium text-slate-700">{n.summary}</p>
+                    <p className="mt-3 text-sm text-slate-600 leading-relaxed">{n.body}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+            {data?.activeYear?.events?.length > 0 && (
+              <div className="bg-white border border-slate-200 rounded-lg p-6">
+                <h2 className="text-2xl font-bold text-[#0b1f4b] mb-4">Academic Calendar ({data.activeYear.name})</h2>
+                <div className="divide-y divide-slate-100">
+                  {data.activeYear.events.map((ev: any, i: number) => (
+                    <div key={i} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-sm text-[#0b1f4b]">{ev.title}</span>
+                        <span className="text-xs text-slate-500 ml-2">· {ev.type}</span>
+                        {ev.description && <p className="text-xs text-slate-600 mt-0.5">{ev.description}</p>}
+                      </div>
+                      <span className="font-mono text-xs text-slate-600 tabular-nums shrink-0">{ev.date}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* ==================== CONTACT ==================== */}
+        {page === 'contact' && (
+          <section className="max-w-5xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-5 space-y-4">
+              <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Get in Touch</p>
+              <h1 className="text-4xl font-bold text-[#0b1f4b]">Contact GGI</h1>
+              <p className="text-sm text-slate-600">Reach the Admissions Office, Academic Registry, or Student Support desk.</p>
+              <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3 text-sm">
+                <div className="flex items-center gap-3"><Mail className="w-4 h-4 text-[#0b1f4b]" /> <span>{inst.contactEmail}</span></div>
+                <div className="flex items-center gap-3"><Phone className="w-4 h-4 text-[#0b1f4b]" /> <span>{inst.phone}</span></div>
+                <div className="flex items-center gap-3"><MapPin className="w-4 h-4 text-[#0b1f4b]" /> <span>{inst.address}</span></div>
+              </div>
+            </div>
+            <form onSubmit={handleContact} className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+              <h2 className="text-2xl font-bold text-[#0b1f4b]">Send an Enquiry</h2>
+              {contactMsg && <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded p-3">{contactMsg}</p>}
+              {contactErr && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded p-3">{contactErr}</p>}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block text-xs font-medium text-slate-700">
+                  Your Name
+                  <input name="name" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="block text-xs font-medium text-slate-700">
+                  Email Address
+                  <input name="email" type="email" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+              </div>
+              <label className="block text-xs font-medium text-slate-700">
+                Subject
+                <input name="subject" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="block text-xs font-medium text-slate-700">
+                Message
+                <textarea name="message" rows={4} required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <button className="px-6 py-2.5 rounded bg-[#0b1f4b] hover:bg-[#163475] text-white text-sm font-semibold">
+                Send Enquiry
+              </button>
+            </form>
+          </section>
+        )}
+
+        {/* ==================== VERIFY DOCUMENT ==================== */}
+        {page === 'verify' && (
+          <section className="max-w-2xl mx-auto px-4 sm:px-6 py-14">
+            <div className="bg-white border border-slate-200 rounded-lg p-6 sm:p-8 space-y-6">
+              <div className="flex items-center gap-3">
+                <FileCheck2 className="w-7 h-7 text-[#0b1f4b]" />
+                <div>
+                  <h1 className="text-3xl font-bold text-[#0b1f4b]">Public Document Verification</h1>
+                  <p className="text-xs text-slate-500">Verify the authenticity of an issued GGI certificate or official transcript.</p>
+                </div>
+              </div>
+              <form onSubmit={handleVerify} className="flex flex-col sm:flex-row gap-3">
+                <input
+                  value={vInput}
+                  onChange={(e) => setVInput(e.target.value)}
+                  placeholder="Enter verification number (e.g. A1B2C3...)"
+                  required
+                  className="flex-1 rounded border border-slate-300 px-3 py-2.5 text-sm font-mono uppercase"
+                />
+                <button className="px-6 py-2.5 rounded bg-[#0b1f4b] hover:bg-[#163475] text-white text-sm font-semibold whitespace-nowrap">
+                  Verify Document
+                </button>
+              </form>
+              {vErr && <p role="alert" className="text-sm text-red-700">{vErr}</p>}
+              {vResult && (
+                <div className="border border-slate-200 rounded-lg p-5 bg-[#fbf8ef] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Registry Status</span>
+                    <StatusText status={vResult.status} />
+                  </div>
+                  {vResult.name ? (
+                    <>
+                      <p className="text-lg font-bold text-[#0b1f4b]">{vResult.name}</p>
+                      <p className="text-sm text-slate-700">
+                        {vResult.type} issued by {vResult.institution}
+                      </p>
+                      {vResult.programme && (
+                        <p className="text-sm text-slate-700">
+                          {vResult.programme} {vResult.awardLevel ? `(${vResult.awardLevel})` : ''}
+                        </p>
+                      )}
+                      <p className="text-xs text-slate-500 font-mono tabular-nums">
+                        Document No: {vResult.number} · Issued: {vResult.issued}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-sm text-slate-600">No valid institutional credential matches this verification number.</p>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* ==================== LEGAL PAGES ==================== */}
+        {page === 'privacy' && (
+          <section className="max-w-4xl mx-auto px-4 sm:px-6 py-12 bg-white border border-slate-200 rounded-lg my-8">
+            <h1 className="text-3xl font-bold text-[#0b1f4b]">Privacy Policy</h1>
+            <p className="mt-4 text-sm text-slate-600 leading-relaxed">
+              Global Graduate Institute processes applicant, student, faculty, and academic credential records solely for educational administration, assessment integrity, financial reconciliation, and verifiable award issuance. Confidential academic marks and personal identification records are restricted to authorised personnel and are never exposed through public document verification endpoints.
+            </p>
+          </section>
+        )}
+
+        {page === 'terms' && (
+          <section className="max-w-4xl mx-auto px-4 sm:px-6 py-12 bg-white border border-slate-200 rounded-lg my-8">
+            <h1 className="text-3xl font-bold text-[#0b1f4b]">Terms and Conditions</h1>
+            <p className="mt-4 text-sm text-slate-600 leading-relaxed">
+              Access to the GGI Portal, online examinations, course materials, and official academic records is governed by institutional academic integrity policies. Unauthorised modification of academic records, misrepresentation of credentials, or sharing of examination materials is strictly prohibited and logged in the institutional audit trail.
+            </p>
+          </section>
+        )}
+      </main>
+
+      {/* Comprehensive Institutional Footer */}
+      <footer className="bg-[#0b1f4b] text-slate-300 border-t-4 border-[#c9a227]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-xs">
+          <div>
+            <div className="flex items-center gap-2.5 text-white">
+              <GGILogo light size={30} />
+              <span className="font-serif text-lg font-bold">Global Graduate Institute</span>
+            </div>
+            <p className="mt-3 text-slate-300 italic font-serif text-sm">{inst.motto}</p>
+            <p className="mt-2 text-slate-400 leading-relaxed">{inst.address}</p>
+          </div>
+          <div>
+            <h3 className="text-white font-semibold uppercase tracking-wider mb-3">University</h3>
+            <ul className="space-y-2">
+              <li><button type="button" onClick={() => onNavigate('about')} className="hover:text-white">About GGI</button></li>
+              <li><button type="button" onClick={() => onNavigate('programmes')} className="hover:text-white">Postgraduate Programmes</button></li>
+              <li><button type="button" onClick={() => onNavigate('research')} className="hover:text-white">Research &amp; Innovation</button></li>
+              <li><button type="button" onClick={() => onNavigate('news')} className="hover:text-white">News &amp; Events</button></li>
+            </ul>
+          </div>
+          <div>
+            <h3 className="text-white font-semibold uppercase tracking-wider mb-3">Admissions &amp; Registry</h3>
+            <ul className="space-y-2">
+              <li><button type="button" onClick={() => onNavigate('admissions')} className="hover:text-white">Apply Online</button></li>
+              <li><button type="button" onClick={() => onNavigate('verify')} className="hover:text-white">Verify Certificate / Transcript</button></li>
+              <li><button type="button" onClick={() => onOpenAuth('login')} className="hover:text-white">Student &amp; Staff Login</button></li>
+              <li><button type="button" onClick={() => onNavigate('contact')} className="hover:text-white">Contact Registry</button></li>
+            </ul>
+          </div>
+          <div>
+            <h3 className="text-white font-semibold uppercase tracking-wider mb-3">Governance &amp; Legal</h3>
+            <ul className="space-y-2">
+              <li><button type="button" onClick={() => onNavigate('privacy')} className="hover:text-white">Privacy Policy</button></li>
+              <li><button type="button" onClick={() => onNavigate('terms')} className="hover:text-white">Terms &amp; Conditions</button></li>
+            </ul>
+            <p className="mt-4 text-slate-400">{inst.contactEmail}</p>
+          </div>
+        </div>
+        <div className="border-t border-white/10 py-4 px-4 sm:px-6 text-center text-xs text-slate-400">
+          &copy; {new Date().getFullYear()} Global Graduate Institute. All rights reserved.
+        </div>
+      </footer>
+    </div>
+  );
+}

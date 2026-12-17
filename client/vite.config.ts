@@ -1,2 +1,12 @@
 import { defineConfig } from 'vite';
-export default defineConfig({ server: { proxy: { '/api': 'http://localhost:4000' } } });
+import tailwindcss from '@tailwindcss/vite';
+
+export default defineConfig({
+  plugins: [tailwindcss()],
+  server: {
+    host: '0.0.0.0',
+    port: 3000,
+    allowedHosts: true,
+    proxy: { '/api': 'http://localhost:3000' },
+  },
+});

@@ -1,2 +1,24 @@
-{"name":"ggi","private":true,"workspaces":["server","client"],
-"scripts":{"build":"npm run build -w client && npm run build -w server","start":"npm start -w server","create-admin":"npm run create-admin -w server","test":"npm test -w server","dev:server":"npm run dev -w server","dev:client":"npm run dev -w client"}}
+{
+  "name": "ggi",
+  "private": true,
+  "workspaces": ["server", "client"],
+  "scripts": {
+    "dev": "npm run build -w client && npm run dev -w server",
+    "build": "npm run build -w client && npm run build -w server",
+    "start": "npm start -w server",
+    "lint": "./client/node_modules/.bin/tsc -p client/tsconfig.json --noEmit && ./server/node_modules/.bin/tsc -p server/tsconfig.json --noEmit",
+    "create-admin": "npm run create-admin -w server",
+    "test": "npm test -w server",
+    "dev:server": "npm run dev -w server",
+    "dev:client": "npm run dev -w client"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/multer": "^2.3.0",
+    "@types/nodemailer": "^8.0.2",
+    "lucide-react": "^1.91.0",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.7",
+    "tailwindcss": "^4.3.5"
+  }
+}

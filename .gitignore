@@ -17,6 +17,7 @@ coverage/
 logs/
 uploads/
 storage/
+.data/
 *.pid
 
 # Local/editor/OS files

@@ -1,69 +1,195 @@
-import { useEffect, useState, FormEvent } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Academic } from './academic';
-import { Verify } from './awards';
-import { Portal, SetPassword } from './portal';
+import { api, setAuthToken, User } from './lib/api';
+import { AuthPage } from './pages/AuthPage';
+import { PublicPage, PublicSite } from './pages/PublicSite';
+import { StudentPortal } from './pages/StudentPortal';
+import { LecturerPortal } from './pages/LecturerPortal';
+import { AdminPortal } from './pages/AdminPortal';
+import { GGILogo } from './components/Shell';
 import './style.css';
 
-type User = { id: string; name: string; email: string; role: string; active: boolean };
-const ROLES = ['Registrar','President','Academic Director','Dean','Head of Department','Lecturer','Examination Officer','Finance Officer','Admissions Officer','Quality Assurance Officer','Research Supervisor','Student'];
-
-async function api(url: string, body?: unknown) {
-  const r = await fetch('/api' + url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ggi': '1' }, body: JSON.stringify(body) });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || 'Something went wrong. Try again.');
-  return data;
-}
-const values = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); return Object.fromEntries(new FormData(e.currentTarget)); };
-
-function Users() {
-  const [users, setUsers] = useState<User[]>([]);
+function SetPasswordPage({ onDone }: { onDone: () => void }) {
   const [message, setMessage] = useState('');
-  const load = () => api('/users').then(setUsers).catch(e => setMessage(e.message));
-  useEffect(() => { load(); }, []);
-  async function add(e: FormEvent<HTMLFormElement>) {
-    const form = e.currentTarget;
-    try { await api('/users', values(e)); form.reset(); setMessage('Account created'); load(); }
-    catch (err) { setMessage((err as Error).message); }
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    const password = String(new FormData(e.currentTarget).get('password') || '');
+    try {
+      await api('/set-password', { token: location.hash.slice(1), password });
+      setDone(true);
+      setMessage('Password saved. You can now sign in.');
+    } catch (err) {
+      setError((err as Error).message);
+    }
   }
-  return <>
-    <h2>Create an account</h2>
-    <form onSubmit={add} className="row">
-      <label>Full name<input name="name" required /></label>
-      <label>Email<input name="email" type="email" required /></label>
-      <label>Temporary password<input name="password" type="password" minLength={12} required /></label>
-      <label>Role<select name="role">{ROLES.map(r => <option key={r}>{r}</option>)}</select></label>
-      <button>Create account</button>
-    </form>
-    <p role="status">{message}</p>
-    <h2>Accounts</h2>
-    <div className="scroll"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead>
-      <tbody>{users.map(u => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{u.role}</td></tr>)}</tbody></table></div>
-  </>;
+
+  return (
+    <div className="min-h-screen bg-[#fbf8ef] flex items-center justify-center p-6">
+      <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-8 space-y-5">
+        <div className="flex items-center gap-3">
+          <GGILogo size={36} />
+          <div>
+            <h1 className="text-2xl font-bold text-[#0b1f4b]">Set Your Password</h1>
+            <p className="text-xs text-slate-500">Global Graduate Institute</p>
+          </div>
+        </div>
+        {done ? (
+          <div className="space-y-4">
+            <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded p-3">{message}</p>
+            <button type="button" onClick={onDone} className="w-full py-2.5 rounded bg-[#0b1f4b] text-white text-sm font-semibold">
+              Go to Sign In
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="space-y-4">
+            <label className="block text-sm font-medium text-slate-700">
+              Choose New Password (8 or more characters)
+              <input name="password" type="password" minLength={8} maxLength={72} required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+            </label>
+            {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+            <button className="w-full py-2.5 rounded bg-[#0b1f4b] text-white text-sm font-semibold">Save Password</button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function getInitialRoute(): { view: 'public' | 'auth' | 'set-password'; publicPage: PublicPage; verifyCode?: string } {
+  const p = location.pathname;
+  const vMatch = p.match(/^\/verify(?:\/([^/]*))?$/);
+  if (p === '/set-password') return { view: 'set-password', publicPage: 'home' };
+  if (p === '/login') return { view: 'auth', publicPage: 'home' };
+  if (vMatch) return { view: 'public', publicPage: 'verify', verifyCode: vMatch[1] };
+  if (p === '/about') return { view: 'public', publicPage: 'about' };
+  if (p === '/programmes') return { view: 'public', publicPage: 'programmes' };
+  if (p === '/admissions' || p === '/apply') return { view: 'public', publicPage: 'admissions' };
+  if (p === '/research') return { view: 'public', publicPage: 'research' };
+  if (p === '/news') return { view: 'public', publicPage: 'news' };
+  if (p === '/contact') return { view: 'public', publicPage: 'contact' };
+  if (p === '/privacy') return { view: 'public', publicPage: 'privacy' };
+  if (p === '/terms') return { view: 'public', publicPage: 'terms' };
+  return { view: 'public', publicPage: 'home' };
 }
 
 function App() {
-  const [user, setUser] = useState<User | null>();
-  const [error, setError] = useState('');
-  useEffect(() => { api('/me').then(setUser).catch(() => setUser(null)); }, []);
-  if (user === undefined) return <p className="wait">Loading…</p>;
-  if (!user) return <div className="login">
-    <section><h1>Global Graduate Institute</h1><p>Knowledge, Leadership and Excellence</p></section>
-    <form onSubmit={e => api('/login', values(e)).then(u => { setError(''); setUser(u); }).catch(x => setError(x.message))}>
-      <h2>Sign in</h2>
-      <label>Email<input name="email" type="email" autoComplete="username" required /></label>
-      <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
-      <p role="alert">{error}</p>
-      <button>Sign in</button>
-    </form>
-  </div>;
-  return <>
-    <header><strong>Global Graduate Institute</strong><button onClick={() => api('/logout', {}).then(() => setUser(null))}>Sign out</button></header>
-    <main><h1>Welcome, {user.name}</h1><p>Signed in as {user.role}</p>
-      {user.role === 'Super Administrator' && <Users />}
-      {['Super Administrator', 'Registrar', 'Academic Director', 'Examination Officer'].includes(user.role) ? <Academic api={api} role={user.role} /> : user.role === 'Student' ? <Portal api={api} /> : <p>Your portal features will appear here as they are released.</p>}
-    </main>
-  </>;
+  const init = getInitialRoute();
+  const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [view, setView] = useState<'public' | 'auth' | 'portal' | 'set-password'>(
+    init.view === 'set-password' ? 'set-password' : init.view === 'auth' ? 'auth' : 'public'
+  );
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [publicPage, setPublicPage] = useState<PublicPage>(init.publicPage);
+  const [verifyCode, setVerifyCode] = useState<string | undefined>(init.verifyCode);
+
+  useEffect(() => {
+    api<User>('/me')
+      .then((u) => {
+        setUser(u);
+        if (init.view === 'public' && init.publicPage === 'home' && u.role !== 'Applicant') {
+          setView('portal');
+        }
+      })
+      .catch(() => setUser(null));
+  }, []);
+
+  const signOut = async () => {
+    await api('/logout', {}).catch(() => {});
+    setAuthToken(null);
+    setUser(null);
+    setView('public');
+    setPublicPage('home');
+    history.pushState(null, '', '/');
+  };
+
+  const navigatePublic = (p: PublicPage, code?: string) => {
+    setPublicPage(p);
+    setVerifyCode(code);
+    setView('public');
+    const url = p === 'home' ? '/' : p === 'verify' && code ? `/verify/${encodeURIComponent(code)}` : `/${p}`;
+    history.pushState(null, '', url);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  if (user === undefined) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#fbf8ef] text-sm text-[#0b1f4b]">
+        Loading Global Graduate Institute…
+      </div>
+    );
+  }
+
+  if (view === 'set-password') {
+    return (
+      <SetPasswordPage
+        onDone={() => {
+          setAuthMode('login');
+          setView('auth');
+          history.pushState(null, '', '/login');
+        }}
+      />
+    );
+  }
+
+  if (view === 'auth') {
+    return (
+      <AuthPage
+        initialMode={authMode}
+        onSuccess={(u) => {
+          setUser(u);
+          if (u.role === 'Applicant') {
+            navigatePublic('admissions');
+          } else {
+            setView('portal');
+          }
+        }}
+        onBack={() => navigatePublic('home')}
+      />
+    );
+  }
+
+  if (view === 'portal' && user) {
+    if (user.role === 'Student') {
+      return <StudentPortal user={user} onSignOut={signOut} onGoPublic={() => navigatePublic('home')} onUserUpdated={(u) => setUser(u)} />;
+    }
+    if (user.role === 'Lecturer' || user.role === 'Research Supervisor') {
+      return <LecturerPortal user={user} onSignOut={signOut} onGoPublic={() => navigatePublic('home')} />;
+    }
+    if (user.role === 'Applicant') {
+      return (
+        <PublicSite
+          page="admissions"
+          user={user}
+          onNavigate={navigatePublic}
+          onOpenAuth={(m) => {
+            setAuthMode(m);
+            setView('auth');
+          }}
+          onSignOut={signOut}
+        />
+      );
+    }
+    return <AdminPortal user={user} onSignOut={signOut} onGoPublic={() => navigatePublic('home')} />;
+  }
+
+  return (
+    <PublicSite
+      page={publicPage}
+      verifyCode={verifyCode}
+      user={user}
+      onNavigate={navigatePublic}
+      onOpenAuth={(m) => {
+        setAuthMode(m);
+        setView('auth');
+      }}
+      onSignOut={signOut}
+    />
+  );
 }
-const path = location.pathname.match(/^\/verify(?:\/([^/]*))?$/);
-createRoot(document.getElementById('root')!).render(location.pathname === '/set-password' ? <SetPassword api={api} /> : path ? <Verify api={api} code={path[1]} /> : <App />);
+
+createRoot(document.getElementById('root')!).render(<App />);
