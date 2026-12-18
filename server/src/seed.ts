@@ -92,22 +92,26 @@ export async function ensureSeedData(force = false) {
     );
   }
 
-  // Default academic year & semester config
-  if ((await AcademicYear.countDocuments()) === 0) {
-    await AcademicYear.create({
-      name: '2026/2027',
-      startDate: '2026-09-01',
-      endDate: '2027-07-31',
-      current: true,
-      events: [
-        { title: 'Autumn Postgraduate Orientation', date: '2026-09-07', type: 'Orientation', description: 'Welcome convocation and LMS induction for incoming cohorts.' },
-        { title: 'Semester 1 Course Registration Deadline', date: '2026-09-25', type: 'Registration', description: 'Final date for semester module registration and changes.' },
-        { title: 'Semester 1 Examination Window', date: '2026-12-14', type: 'Examinations', description: 'Scheduled online assessments and dissertation progress reviews.' },
-      ],
-    });
+  // Default academic year & semester config (safe to call repeatedly without duplicates)
+  if ((await AcademicYear.countDocuments()) === 0 && !(await AcademicYear.exists({ name: '2026/2027' }))) {
+    try {
+      await AcademicYear.create({
+        name: '2026/2027',
+        startDate: '2026-09-01',
+        endDate: '2027-07-31',
+        current: true,
+        events: [
+          { title: 'Autumn Postgraduate Orientation', date: '2026-09-07', type: 'Orientation', description: 'Welcome convocation and LMS induction for incoming cohorts.' },
+          { title: 'Semester 1 Course Registration Deadline', date: '2026-09-25', type: 'Registration', description: 'Final date for semester module registration and changes.' },
+          { title: 'Semester 1 Examination Window', date: '2026-12-14', type: 'Examinations', description: 'Scheduled online assessments and dissertation progress reviews.' },
+        ],
+      });
+    } catch (err: any) {
+      if (err?.code !== 11000) throw err;
+    }
   }
 
-  if ((await SemesterConfig.countDocuments()) === 0) {
+  if ((await SemesterConfig.countDocuments()) === 0 && !(await SemesterConfig.exists({ academicYear: '2026/2027', number: 1 }))) {
     await SemesterConfig.create({
       academicYear: '2026/2027',
       number: 1,
@@ -239,20 +243,34 @@ export async function ensureSeedData(force = false) {
     ];
 
     for (const p of progs) {
-      const createdProg = await Programme.create(p);
+      let createdProg: any = await Programme.findOne({ name: p.name });
+      if (!createdProg) {
+        try {
+          createdProg = await Programme.create(p);
+        } catch (err: any) {
+          if (err?.code === 11000) createdProg = await Programme.findOne({ name: p.name });
+          else throw err;
+        }
+      }
+      if (!createdProg) continue;
       for (const mod of p.curriculum) {
-        await Course.create({
-          code: mod.code,
-          title: mod.title,
-          school: p.school,
-          programme: createdProg._id,
-          semesterNumber: mod.semesterNumber,
-          credits: mod.credits,
-          description: `Postgraduate module within ${p.name}.`,
-          schedule: 'Weekly Seminar · Online Live & Asynchronous',
-          roomOrLink: 'GGI Virtual Seminar Room',
-          maxCapacity: 120,
-        });
+        if (await Course.exists({ code: mod.code })) continue;
+        try {
+          await Course.create({
+            code: mod.code,
+            title: mod.title,
+            school: p.school,
+            programme: createdProg._id,
+            semesterNumber: mod.semesterNumber,
+            credits: mod.credits,
+            description: `Postgraduate module within ${p.name}.`,
+            schedule: 'Weekly Seminar · Online Live & Asynchronous',
+            roomOrLink: 'GGI Virtual Seminar Room',
+            maxCapacity: 120,
+          });
+        } catch (err: any) {
+          if (err?.code !== 11000) throw err;
+        }
       }
     }
   }
@@ -355,6 +373,10 @@ export async function ensureSeedData(force = false) {
         order: 3,
       },
     ];
-    for (const item of items) await CmsContent.create(item);
+    for (const item of items) {
+      if (!(await CmsContent.exists({ section: item.section, title: item.title }))) {
+        await CmsContent.create(item);
+      }
+    }
   }
 }

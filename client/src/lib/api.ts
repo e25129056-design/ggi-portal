@@ -44,6 +44,34 @@ export const AWARD_LEVELS = [
 
 export const STUDY_MODES = ['Online Full-Time', 'Online Part-Time', 'Blended Executive', 'Research'] as const;
 
+export type AcademicEvent = {
+  title: string;
+  date: string;
+  type: string;
+  description?: string;
+};
+
+export type AcademicYearRecord = {
+  _id: string;
+  name: string;
+  startDate?: string;
+  endDate?: string;
+  current?: boolean;
+  events?: Array<AcademicEvent | string>;
+};
+
+export function normalizeAcademicEvent(ev: AcademicEvent | string | null | undefined): AcademicEvent {
+  if (typeof ev === 'string') {
+    return { title: ev, date: '', type: 'Academic Event', description: '' };
+  }
+  return {
+    title: String(ev?.title || 'Academic Event'),
+    date: String(ev?.date || ''),
+    type: String(ev?.type || 'Academic Event'),
+    description: String(ev?.description || ''),
+  };
+}
+
 export type User = {
   id: string;
   name: string;

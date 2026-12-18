@@ -2,7 +2,7 @@ import type { Express, RequestHandler } from 'express';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import PDFDocument from 'pdfkit';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import {
   AcademicYear,
@@ -21,6 +21,7 @@ import {
   Setting,
   Student,
   User,
+  normalizeAcademicEvent,
 } from './models.js';
 import { drawGgiCrest } from './awards.js';
 import { createNotification } from './notify.js';
@@ -50,6 +51,12 @@ export function admissions(app: Express, allow: (...r: Role[]) => RequestHandler
       AcademicYear.findOne({ current: true }),
       SemesterConfig.findOne({ current: true }),
     ]);
+    const plainActiveYear = activeYear
+      ? {
+          ...(typeof (activeYear as any).toObject === 'function' ? (activeYear as any).toObject() : activeYear),
+          events: Array.isArray((activeYear as any).events) ? (activeYear as any).events.map(normalizeAcademicEvent) : [],
+        }
+      : null;
     res.json({
       institutional: (settingDoc as any)?.institutional ?? {
         name: 'Global Graduate Institute',
@@ -61,7 +68,7 @@ export function admissions(app: Express, allow: (...r: Role[]) => RequestHandler
       schools,
       programmes,
       cms,
-      activeYear,
+      activeYear: plainActiveYear,
       activeSem,
     });
   });

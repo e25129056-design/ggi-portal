@@ -91,6 +91,64 @@ const SchoolModel = model(
   )
 );
 
+export interface AcademicEventItem {
+  title: string;
+  date: string;
+  type: string;
+  description: string;
+}
+
+export interface AcademicYearRecord {
+  _id?: string;
+  id?: string;
+  name: string;
+  startDate?: string;
+  endDate?: string;
+  current: boolean;
+  events: AcademicEventItem[];
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
+}
+
+export function normalizeAcademicEvent(ev: unknown): AcademicEventItem {
+  if (typeof ev === 'string') {
+    return {
+      title: ev.trim() || 'Academic Event',
+      date: '',
+      type: 'Academic Event',
+      description: '',
+    };
+  }
+  const obj = ev && typeof ev === 'object' ? (ev as Record<string, unknown>) : {};
+  return {
+    title: String(obj.title ?? '').trim() || 'Academic Event',
+    date: String(obj.date ?? '').trim(),
+    type: String(obj.type ?? '').trim() || 'Academic Event',
+    description: String(obj.description ?? '').trim(),
+  };
+}
+
+const CurriculumItemSchema = new Schema(
+  {
+    code: String,
+    title: String,
+    credits: Number,
+    semesterNumber: Number,
+    core: { type: Boolean, default: true },
+  },
+  { _id: false }
+);
+
+const AcademicEventSchema = new Schema<AcademicEventItem>(
+  {
+    title: { type: String, required: true, trim: true },
+    date: { type: String, default: '', trim: true },
+    type: { type: String, default: 'Academic Event', trim: true },
+    description: { type: String, default: '', trim: true },
+  },
+  { _id: false }
+);
+
 const ProgrammeModel = model(
   'Programme',
   new Schema(
@@ -108,16 +166,7 @@ const ProgrammeModel = model(
       tuitionFee: { type: Number, default: 0 },
       currency: { type: String, default: 'USD' },
       imageUrl: { type: String, default: '' },
-      curriculum: [
-        {
-          _id: false,
-          code: String,
-          title: String,
-          credits: Number,
-          semesterNumber: Number,
-          core: { type: Boolean, default: true },
-        },
-      ],
+      curriculum: { type: [CurriculumItemSchema], default: [] },
       approvalReference: { type: String, default: '' },
       active: { type: Boolean, default: true },
     },
@@ -133,7 +182,7 @@ const AcademicYearModel = model(
       startDate: String,
       endDate: String,
       current: { type: Boolean, default: false },
-      events: [{ _id: false, title: String, date: String, type: String, description: String }],
+      events: { type: [AcademicEventSchema], default: [] },
     },
     { timestamps: true }
   )
@@ -357,6 +406,18 @@ const AttendanceModel = model(
   )
 );
 
+const ExamQuestionSchema = new Schema(
+  {
+    id: String,
+    type: { type: String, required: true },
+    prompt: String,
+    options: { type: [String], default: [] },
+    correctAnswer: String,
+    marks: Number,
+  },
+  { _id: false }
+);
+
 const ExamModel = model(
   'Exam',
   new Schema(
@@ -371,17 +432,7 @@ const ExamModel = model(
       published: { type: Boolean, default: false },
       resultsReleased: { type: Boolean, default: false },
       createdBy: Schema.Types.ObjectId,
-      questions: [
-        {
-          _id: false,
-          id: String,
-          type: String,
-          prompt: String,
-          options: [String],
-          correctAnswer: String,
-          marks: Number,
-        },
-      ],
+      questions: { type: [ExamQuestionSchema], default: [] },
     },
     { timestamps: true }
   )

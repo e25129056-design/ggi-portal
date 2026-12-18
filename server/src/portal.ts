@@ -1,7 +1,7 @@
 import type { Express, RequestHandler } from 'express';
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { Audit, Credential, Role, Semester, Student, User } from './models.js';
 import { getSiteUrl } from './awards.js';
