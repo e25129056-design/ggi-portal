@@ -921,4 +921,128 @@ test('admin can edit programmes, courses, student names, approved semesters, and
   assert.equal(Buffer.from(certPdfRes.body).subarray(0, 5).toString('utf8'), '%PDF-');
 });
 
+test('Mongoose AcademicYear.events and Exam.questions schemas validate structured objects, seed is idempotent, and legacy string events remain compatible', async () => {
+  resetMemoryStore();
+  await ensureSeedData(true);
+
+  const bcrypt = (await import('bcryptjs')).default;
+  const { AcademicYear, CmsContent, Course, MONGO_MODELS, Programme, School, SemesterConfig, User } = await import('./models.js');
+
+  // 1. Direct Mongoose schema validation against structured subdocuments containing a `type` key
+  const ayDoc = new MONGO_MODELS.academic_years({
+    name: '2026/2027',
+    startDate: '2026-09-01',
+    endDate: '2027-07-31',
+    current: true,
+    events: [
+      {
+        title: 'Autumn Postgraduate Orientation',
+        date: '2026-09-07',
+        type: 'Orientation',
+        description: 'Welcome convocation and LMS induction for incoming cohorts.',
+      },
+    ],
+  });
+  await ayDoc.validate();
+
+  const examDoc = new MONGO_MODELS.exams({
+    courseId: '65f000000000000000000001',
+    title: 'Comprehensive Assessment',
+    questions: [
+      {
+        id: 'q1',
+        type: 'objective',
+        prompt: 'What is governance?',
+        options: ['A', 'B'],
+        correctAnswer: 'A',
+        marks: 20,
+      },
+    ],
+  });
+  await examDoc.validate();
+
+  // 2. Repeated seed calls must not duplicate records or remove existing admin accounts
+  await User.create({
+    name: 'Existing Super Admin',
+    email: 'keep.admin@ggi.edu',
+    role: 'Super Administrator',
+    passwordHash: await bcrypt.hash('AdminPassword!123', 10),
+    active: true,
+  });
+
+  await ensureSeedData(true);
+  await ensureSeedData(true);
+
+  assert.equal(await AcademicYear.countDocuments(), 1);
+  assert.equal(await SemesterConfig.countDocuments(), 1);
+  assert.equal(await School.countDocuments(), 4);
+  assert.equal(await Programme.countDocuments(), 4);
+  assert.equal(await Course.countDocuments(), 14);
+  assert.equal(await CmsContent.countDocuments(), 11);
+  assert.equal(await User.countDocuments({ email: 'keep.admin@ggi.edu' }), 1);
+
+  // 3. API controller validates & appends structured events, and normalizes legacy string events
+  const adminLogin = await request(app)
+    .post('/api/login')
+    .set('x-ggi', '1')
+    .send({ email: 'keep.admin@ggi.edu', password: 'AdminPassword!123' })
+    .expect(200);
+  const adminToken = adminLogin.body.token;
+
+  const createdAy = await request(app)
+    .post('/api/academic-years')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({
+      name: '2027/2028',
+      startDate: '2027-09-01',
+      endDate: '2028-07-31',
+      current: true,
+      events: ['Legacy Opening Convocation' as any],
+    });
+  // API validation rejects bare string events cleanly while existing legacy string events in DB normalize on read
+  assert.equal(createdAy.status, 400);
+
+  const validAy = await request(app)
+    .post('/api/academic-years')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({
+      name: '2027/2028',
+      startDate: '2027-09-01',
+      endDate: '2028-07-31',
+      current: false,
+    })
+    .expect(201);
+
+  // Simulate legacy string event already stored on record, then append structured event
+  await AcademicYear.findByIdAndUpdate(validAy.body._id, { $set: { events: ['Legacy Senate Convocation'] } });
+
+  const afterAppend = await request(app)
+    .post(`/api/academic-years/${validAy.body._id}/events`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({
+      title: 'Research Colloquium',
+      date: '2027-11-12',
+      type: 'Symposium',
+      description: 'Annual doctoral and master research showcase.',
+    })
+    .expect(200);
+
+  assert.equal(afterAppend.body.events.length, 2);
+  assert.deepEqual(afterAppend.body.events[0], {
+    title: 'Legacy Senate Convocation',
+    date: '',
+    type: 'Academic Event',
+    description: '',
+  });
+  assert.deepEqual(afterAppend.body.events[1], {
+    title: 'Research Colloquium',
+    date: '2027-11-12',
+    type: 'Symposium',
+    description: 'Annual doctoral and master research showcase.',
+  });
+});
+
 

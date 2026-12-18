@@ -31,7 +31,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { api, AWARD_LEVELS, downloadAuthenticatedPdf, formatDate, formatMoney, ROLES, STUDY_MODES, uploadFile, User } from '../lib/api';
+import { AcademicYearRecord, api, AWARD_LEVELS, downloadAuthenticatedPdf, formatDate, formatMoney, normalizeAcademicEvent, ROLES, STUDY_MODES, uploadFile, User } from '../lib/api';
 import { AvatarPhoto, Modal, NavItem, PortalLayout, StatCard, StatusText } from '../components/Shell';
 import { EditCourseModal, EditCredentialModal, EditProgrammeModal, EditStudentModal } from '../components/AdminEditModals';
 import { FinanceViews, GovernanceViews } from './AdminOpsViews';
@@ -129,7 +129,7 @@ export function AdminPortal({
   const [profileRequests, setProfileRequests] = useState<any[]>([]);
   const [schools, setSchools] = useState<any[]>([]);
   const [programmes, setProgrammes] = useState<any[]>([]);
-  const [academicYears, setAcademicYears] = useState<any[]>([]);
+  const [academicYears, setAcademicYears] = useState<AcademicYearRecord[]>([]);
   const [semesterConfigs, setSemesterConfigs] = useState<any[]>([]);
   const [courses, setCourses] = useState<any[]>([]);
   const [registrations, setRegistrations] = useState<any[]>([]);
@@ -209,7 +209,7 @@ export function AdminPortal({
         api<any[]>('/schools').catch(() => []),
         api<any[]>('/programmes').catch(() => []),
         api<any[]>(`/students?page=${stuPage}&q=${encodeURIComponent(stuQuery)}`).catch(() => []),
-        api<any[]>('/academic-years').catch(() => []),
+        api<AcademicYearRecord[]>('/academic-years').catch(() => []),
         api<any[]>('/semester-configs').catch(() => []),
         api<any[]>('/courses').catch(() => []),
         api<any[]>('/registrations').catch(() => []),
@@ -967,6 +967,7 @@ export function AdminPortal({
                   <input name="date" type="date" required className="rounded border border-slate-300 px-3 py-2 text-sm" />
                 </div>
                 <input name="type" required placeholder="Category (e.g. Examinations)" className="w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+                <input name="description" placeholder="Event description (optional)" className="w-full rounded border border-slate-300 px-3 py-2 text-sm" />
                 <button className="px-5 py-2 rounded bg-[#2447a8] text-white font-semibold">Add Event</button>
               </form>
             )}
@@ -974,12 +975,18 @@ export function AdminPortal({
           {academicYears.map((ay) => (
             <div key={ay._id} className="bg-white border border-slate-200 rounded-lg p-6 space-y-2 text-xs">
               <div className="font-bold text-base text-[#0b1f4b]">{ay.name} ({ay.startDate} to {ay.endDate}) {ay.current && '· Current'}</div>
-              {(ay.events || []).map((ev: any, idx: number) => (
-                <div key={idx} className="flex justify-between border-t border-slate-100 pt-2">
-                  <span><strong>{ev.title}</strong> ({ev.type})</span>
-                  <span className="font-mono">{ev.date}</span>
-                </div>
-              ))}
+              {(ay.events || []).map((rawEv, idx: number) => {
+                const ev = normalizeAcademicEvent(rawEv);
+                return (
+                  <div key={idx} className="flex justify-between gap-4 border-t border-slate-100 pt-2">
+                    <div>
+                      <span><strong>{ev.title}</strong> ({ev.type})</span>
+                      {ev.description && <p className="text-slate-600 mt-0.5">{ev.description}</p>}
+                    </div>
+                    <span className="font-mono shrink-0">{ev.date || '—'}</span>
+                  </div>
+                );
+              })}
             </div>
           ))}
         </div>

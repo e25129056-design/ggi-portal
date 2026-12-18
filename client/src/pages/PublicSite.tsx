@@ -14,7 +14,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { api, AWARD_LEVELS, downloadAuthenticatedPdf, formatDate, formatMoney, STUDY_MODES, uploadFile, User } from '../lib/api';
+import { api, AWARD_LEVELS, downloadAuthenticatedPdf, formatDate, formatMoney, normalizeAcademicEvent, STUDY_MODES, uploadFile, User } from '../lib/api';
 import { GGILogo, Modal, StatusText } from '../components/Shell';
 
 export type PublicPage =
@@ -1030,16 +1030,19 @@ export function PublicSite({
               <div className="bg-white border border-slate-200 rounded-lg p-6">
                 <h2 className="text-2xl font-bold text-[#0b1f4b] mb-4">Academic Calendar ({data.activeYear.name})</h2>
                 <div className="divide-y divide-slate-100">
-                  {data.activeYear.events.map((ev: any, i: number) => (
-                    <div key={i} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
-                        <span className="font-semibold text-sm text-[#0b1f4b]">{ev.title}</span>
-                        <span className="text-xs text-slate-500 ml-2">· {ev.type}</span>
-                        {ev.description && <p className="text-xs text-slate-600 mt-0.5">{ev.description}</p>}
+                  {data.activeYear.events.map((rawEv: any, i: number) => {
+                    const ev = normalizeAcademicEvent(rawEv);
+                    return (
+                      <div key={i} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <span className="font-semibold text-sm text-[#0b1f4b]">{ev.title}</span>
+                          <span className="text-xs text-slate-500 ml-2">· {ev.type}</span>
+                          {ev.description && <p className="text-xs text-slate-600 mt-0.5">{ev.description}</p>}
+                        </div>
+                        <span className="font-mono text-xs text-slate-600 tabular-nums shrink-0">{ev.date || '—'}</span>
                       </div>
-                      <span className="font-mono text-xs text-slate-600 tabular-nums shrink-0">{ev.date}</span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

@@ -21,6 +21,7 @@ import {
   Student,
   Counter,
   User,
+  normalizeAcademicEvent,
 } from './models.js';
 import { gpa, gradeFromEntry, GpaRules, Scale } from './grading.js';
 import { createNotification } from './notify.js';
@@ -242,25 +243,60 @@ export function academic(app: Express, allow: (...r: Role[]) => RequestHandler) 
   });
 
   // Academic Years & Calendar
+  const academicEventBody = z.object({
+    title: text,
+    date: z.string().date(),
+    type: text,
+    description: longText.optional().default(''),
+  });
+
+  const formatAcademicYear = (ay: any) => {
+    const plain = typeof ay?.toObject === 'function' ? ay.toObject() : { ...ay };
+    return {
+      ...plain,
+      events: Array.isArray(plain.events) ? plain.events.map(normalizeAcademicEvent) : [],
+    };
+  };
+
   app.get('/api/academic-years', viewers, async (_req, res) => {
-    res.json(await AcademicYear.find().sort({ startDate: -1 }));
+    const years = await AcademicYear.find().sort({ startDate: -1 });
+    res.json(years.map(formatAcademicYear));
   });
   app.post('/api/academic-years', academicStaff, async (req, res) => {
-    const b = z.object({ name: text, startDate: z.string().date(), endDate: z.string().date(), current: z.boolean().optional() }).safeParse(req.body);
+    const b = z
+      .object({
+        name: text,
+        startDate: z.string().date(),
+        endDate: z.string().date(),
+        current: z.boolean().optional(),
+        events: z.array(academicEventBody).optional(),
+      })
+      .safeParse(req.body);
     if (!b.success || b.data.endDate <= b.data.startDate) return void bad(res);
     if (b.data.current) await AcademicYear.updateMany({}, { current: false });
-    const ay = await AcademicYear.create(b.data);
+    const ay = await AcademicYear.create({
+      ...b.data,
+      events: (b.data.events ?? []).map(normalizeAcademicEvent),
+    });
     await log(res, 'create-academic-year', ay.id, ay.name);
-    res.status(201).json(ay);
+    res.status(201).json(formatAcademicYear(ay));
   });
   app.post('/api/academic-years/:id/events', academicStaff, async (req, res) => {
     const targetId = String(req.params.id);
-    const b = z.object({ title: text, date: z.string().date(), type: text, description: longText.optional() }).safeParse(req.body);
+    const b = academicEventBody.safeParse(req.body);
     if (!b.success || !id.safeParse(targetId).success) return void bad(res);
-    const ay = await AcademicYear.findByIdAndUpdate(targetId, { $push: { events: b.data } }, { new: true });
+    const existing: any = await AcademicYear.findById(targetId);
+    if (!existing) return void res.status(404).json({ error: 'Academic year not found' });
+    const normalizedExisting = Array.isArray(existing.events) ? existing.events.map(normalizeAcademicEvent) : [];
+    const nextEvent = normalizeAcademicEvent(b.data);
+    const ay = await AcademicYear.findByIdAndUpdate(
+      targetId,
+      { $set: { events: [...normalizedExisting, nextEvent] } },
+      { new: true }
+    );
     if (!ay) return void res.status(404).json({ error: 'Academic year not found' });
-    await log(res, 'add-calendar-event', ay.id, b.data.title);
-    res.json(ay);
+    await log(res, 'add-calendar-event', ay.id, nextEvent.title);
+    res.json(formatAcademicYear(ay));
   });
 
   // Semester Configs

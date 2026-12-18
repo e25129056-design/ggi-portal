@@ -1,6 +1,6 @@
 import type { Express, Request, RequestHandler } from 'express';
 import { randomBytes } from 'node:crypto';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import { z } from 'zod';
