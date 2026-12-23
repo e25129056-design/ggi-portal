@@ -1527,7 +1527,7 @@ test('institutional expansion SEO: sitemap includes all public sections & progra
   // Verify SPA routes return 200 and unknown route returns 404 when client/dist exists
   const indexHtmlPath = path.resolve(import.meta.dirname, '../../client/index.html');
   const sourceHtml = fs.readFileSync(indexHtmlPath, 'utf8');
-  const tagMatches = sourceHtml.match(/name="google-site-verification" content="rx8W_DAeiFwbkBX2HP9g-wXRjzPh-2tj6c9ZHm0wG2E"/g) || [];
+  const tagMatches = sourceHtml.match(/name="google-site-verification" content="wYFfttSdc4lvJec26hck45fjAxi2z9Lkg2UYu2OUfoU"/g) || [];
   assert.equal(tagMatches.length, 1, 'Exact Google Search Console verification tag must appear exactly once in client/index.html');
 });
 
