@@ -73,12 +73,37 @@ export function getAllowedCorsOrigins(): Set<string> {
   return origins;
 }
 
+function isAllowedOrigin(req: Request, reqOrigin: string): boolean {
+  const allowed = getAllowedCorsOrigins();
+  if (allowed.has(reqOrigin)) return true;
+
+  // Same-origin check resilient to TLS-terminating reverse proxies (Cloud Run / Render / Cloudflare)
+  try {
+    const reqUrl = new URL(reqOrigin);
+    const forwardedHost = String(req.get('x-forwarded-host') || '').split(',')[0].trim().toLowerCase();
+    const rawHost = String(req.get('host') || '').trim().toLowerCase();
+    if ((forwardedHost && reqUrl.host.toLowerCase() === forwardedHost) || (rawHost && reqUrl.host.toLowerCase() === rawHost)) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+
+  // Browsers forbid JavaScript from spoofing Sec-Fetch-Site on cross-site requests
+  if (req.get('sec-fetch-site') === 'same-origin') return true;
+
+  // Allow AI Studio preview origins in development/preview only
+  if (process.env.NODE_ENV !== 'production' && /^https:\/\/ais-(dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(reqOrigin)) {
+    return true;
+  }
+
+  return false;
+}
+
 app.use('/api', (req, res, next) => {
   const reqOrigin = normalizeOrigin(req.get('origin'));
   if (reqOrigin) {
-    const allowed = getAllowedCorsOrigins();
-    const sameHostOrigin = `${req.get('x-forwarded-proto') || req.protocol}://${req.get('x-forwarded-host') || req.get('host')}`;
-    if (allowed.has(reqOrigin) || reqOrigin === normalizeOrigin(sameHostOrigin)) {
+    if (isAllowedOrigin(req, reqOrigin)) {
       res.setHeader('Access-Control-Allow-Origin', reqOrigin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -182,7 +207,7 @@ app.post('/api/auth/setup-admin', rateLimit({ windowMs: 15 * 60_000, limit: 5 })
   res.status(201).json({ ...publicUser(user), token });
 });
 
-const Login = z.object({ email: z.string().email(), password: z.string().min(1).max(72) });
+const Login = z.object({ email: z.string().trim().email(), password: z.string().min(1).max(72) });
 app.post('/api/login', rateLimit({ windowMs: 15 * 60_000, limit: 20 }), async (req, res) => {
   const body = Login.safeParse(req.body);
   if (!body.success) return void res.status(400).json({ error: 'Enter a valid email and password' });
