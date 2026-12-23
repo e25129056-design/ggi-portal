@@ -1,9 +1,15 @@
+export interface BreadcrumbItem {
+  name: string;
+  path: string;
+}
+
 export interface SeoConfig {
   title: string;
   description: string;
   path: string;
   robots?: 'index, follow' | 'noindex, nofollow, noarchive';
   jsonLd?: Record<string, any> | null;
+  breadcrumbs?: BreadcrumbItem[];
 }
 
 const OFFICIAL_EMAIL = 'globalgraduationinstitute@gmail.com';
@@ -67,6 +73,30 @@ export function applySeo(cfg: SeoConfig) {
     script.remove();
   }
 
+  // BreadcrumbList JSON-LD for public pages
+  const bcId = 'ggi-breadcrumb-jsonld';
+  let bcScript = document.getElementById(bcId) as HTMLScriptElement | null;
+  if (cfg.breadcrumbs && cfg.breadcrumbs.length > 0 && robots.startsWith('index')) {
+    if (!bcScript) {
+      bcScript = document.createElement('script');
+      bcScript.type = 'application/ld+json';
+      bcScript.id = bcId;
+      document.head.appendChild(bcScript);
+    }
+    bcScript.textContent = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: cfg.breadcrumbs.map((b, idx) => ({
+        '@type': 'ListItem',
+        position: idx + 1,
+        name: b.name,
+        item: `${origin}${b.path.startsWith('/') ? b.path : `/${b.path}`}`,
+      })),
+    });
+  } else if (bcScript) {
+    bcScript.remove();
+  }
+
   // Keep org JSON-LD aligned with active origin
   const orgScript = document.getElementById('ggi-org-jsonld') as HTMLScriptElement | null;
   if (orgScript) {
@@ -76,7 +106,7 @@ export function applySeo(cfg: SeoConfig) {
         {
           '@type': 'EducationalOrganization',
           name: 'Global Graduate Institute',
-          alternateName: 'GGI',
+          alternateName: ['GGI', 'Global Graduate Institute (GGI)'],
           url: origin,
           logo: imageUrl,
           description:
@@ -101,51 +131,210 @@ export function applySeo(cfg: SeoConfig) {
   }
 }
 
+export function buildProgrammeSeo(name: string, slug: string, awardLevel?: string, duration?: string, description?: string): SeoConfig {
+  const shortDesc = (description || '').trim();
+  const metaDesc =
+    shortDesc.length >= 60
+      ? shortDesc.slice(0, 155).replace(/\s+\S*$/, '') + (shortDesc.length > 155 ? '…' : '')
+      : `Study ${name} (${awardLevel || 'Postgraduate'}${duration ? `, ${duration}` : ''}) at Global Graduate Institute (GGI). View curriculum, fees, and apply online.`;
+  return {
+    title: `${name} | Global Graduate Institute (GGI)`,
+    description: metaDesc,
+    path: `/programmes/${slug}`,
+    robots: 'index, follow',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Postgraduate Programmes', path: '/programmes' },
+      { name, path: `/programmes/${slug}` },
+    ],
+  };
+}
+
 export const PUBLIC_PAGE_SEO: Record<string, Omit<SeoConfig, 'path'>> = {
   home: {
-    title: 'Global Graduate Institute (GGI) | Postgraduate Education & Academic Registry',
+    title: 'Global Graduate Institute (GGI) | Online Postgraduate Programmes',
     description:
-      'Explore online and blended postgraduate programmes in Business, Computing, Education, and Public Policy at Global Graduate Institute, apply online, and verify official academic credentials.',
+      'Explore online and blended postgraduate programmes in Business, Computing, Education, and Public Policy at Global Graduate Institute (GGI), apply online, and verify credentials.',
   },
   about: {
-    title: 'About Global Graduate Institute (GGI) | Mission, Governance & Schools',
+    title: 'About Global Graduate Institute (GGI) | Mission & Governance',
     description:
-      'Learn about Global Graduate Institute’s academic mission, governance controls, leadership structure, and four postgraduate schools.',
+      'Learn about Global Graduate Institute (GGI), its institutional mission, governance controls, transparency notice, and four postgraduate academic schools.',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'About GGI', path: '/about' },
+    ],
+  },
+  'vision-mission': {
+    title: 'Vision, Mission & Core Values | Global Graduate Institute (GGI)',
+    description:
+      'Read the vision, mission, and core academic values guiding online postgraduate education and integrity at Global Graduate Institute (GGI).',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Vision & Mission', path: '/vision-mission' },
+    ],
+  },
+  governance: {
+    title: 'Leadership & Governance | Global Graduate Institute (GGI)',
+    description:
+      'Understand the leadership offices, separation-of-duties grading oversight, and institutional governance controls at Global Graduate Institute (GGI).',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Leadership & Governance', path: '/governance' },
+    ],
+  },
+  schools: {
+    title: 'Schools & Faculties | Global Graduate Institute (GGI)',
+    description:
+      'Explore GGI academic schools in Business & Executive Leadership, Computing & Data Science, Education, and Public Policy & Global Governance.',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Schools & Faculties', path: '/schools' },
+    ],
   },
   programmes: {
-    title: 'Postgraduate Programmes | Global Graduate Institute (GGI)',
+    title: 'Online Postgraduate Programmes | Global Graduate Institute (GGI)',
     description:
-      'Browse Master of Business Administration, MSc Computer Science & Data Analytics, MEd Educational Leadership, and MA Public Policy programmes at Global Graduate Institute.',
+      'Browse online master’s programmes in Business, Computer Science & Data Analytics, Educational Leadership, and Public Policy at Global Graduate Institute (GGI).',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Programmes', path: '/programmes' },
+    ],
   },
   admissions: {
-    title: 'Postgraduate Admissions & Online Application | Global Graduate Institute (GGI)',
+    title: 'Admissions & Online Application | Global Graduate Institute (GGI)',
     description:
-      'Review entry requirements, study modes, and submit your postgraduate application online through the Global Graduate Institute Admissions Portal.',
+      'Review entry requirements, application fees, and submit your online postgraduate application through the Global Graduate Institute (GGI) Admissions Portal.',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Admissions', path: '/admissions' },
+    ],
+  },
+  'entry-requirements': {
+    title: 'Entry Requirements | Global Graduate Institute (GGI)',
+    description:
+      'Check general postgraduate entry criteria, required supporting documents, and programme-specific admission requirements at Global Graduate Institute (GGI).',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Entry Requirements', path: '/entry-requirements' },
+    ],
+  },
+  'tuition-fees': {
+    title: 'Tuition & Fees | Global Graduate Institute (GGI)',
+    description:
+      'Review published postgraduate programme tuition fees, application assessment fee, and billing policies at Global Graduate Institute (GGI).',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Tuition & Fees', path: '/tuition-fees' },
+    ],
+  },
+  scholarships: {
+    title: 'Scholarships & Financial Assistance | Global Graduate Institute',
+    description:
+      'Transparent guidance on financial assistance, payment plans, and fee enquiries at Global Graduate Institute (GGI). Contact the Admissions Office directly.',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Scholarships & Financial Assistance', path: '/scholarships' },
+    ],
+  },
+  'academic-calendar': {
+    title: 'Academic Calendar | Global Graduate Institute (GGI)',
+    description:
+      'View the active academic year, current semester information, and scheduled institutional events at Global Graduate Institute (GGI).',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Academic Calendar', path: '/academic-calendar' },
+    ],
+  },
+  'learning-teaching': {
+    title: 'Learning & Teaching | Global Graduate Institute (GGI)',
+    description:
+      'Discover how Global Graduate Institute delivers structured online postgraduate lessons, monitored assessments, and supervised research.',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Learning & Teaching', path: '/learning-teaching' },
+    ],
+  },
+  'student-services': {
+    title: 'Student Services | Global Graduate Institute (GGI)',
+    description:
+      'Explore student portal services including course registration, transcript requests, finance tracking, and registry support at Global Graduate Institute (GGI).',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Student Services', path: '/student-services' },
+    ],
+  },
+  'library-resources': {
+    title: 'Library & Learning Resources | Global Graduate Institute (GGI)',
+    description:
+      'Learn about digital course materials, weekly reading guides, and research submission repositories inside the Global Graduate Institute (GGI) portal.',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Library & Learning Resources', path: '/library-resources' },
+    ],
   },
   research: {
-    title: 'Research & Innovation | Global Graduate Institute (GGI)',
+    title: 'Research & Publications | Global Graduate Institute (GGI)',
     description:
-      'Discover postgraduate research clusters in applied data science, algorithmic governance, sustainable public institutions, and executive strategy at GGI.',
+      'Discover postgraduate research clusters in applied data science, governance, sustainable institutions, and executive strategy at Global Graduate Institute.',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Research', path: '/research' },
+    ],
   },
   news: {
-    title: 'News, Announcements & Academic Calendar | Global Graduate Institute (GGI)',
+    title: 'News & Announcements | Global Graduate Institute (GGI)',
     description:
-      'Read the latest announcements, admissions updates, and academic calendar dates from Global Graduate Institute.',
+      'Read the latest announcements, admissions updates, and academic calendar events from Global Graduate Institute (GGI).',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'News & Announcements', path: '/news' },
+    ],
+  },
+  faq: {
+    title: 'Frequently Asked Questions | Global Graduate Institute (GGI)',
+    description:
+      'Find answers to common questions about postgraduate admissions, tuition fees, online delivery, and credential verification at Global Graduate Institute.',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'FAQ', path: '/faq' },
+    ],
   },
   contact: {
     title: 'Contact Global Graduate Institute (GGI) | Admissions & Registry',
     description:
-      'Contact the Global Graduate Institute Admissions Office and Academic Registry by email at globalgraduationinstitute@gmail.com or via our online enquiry form.',
+      'Contact Global Graduate Institute (GGI) Admissions and Academic Registry by email at globalgraduationinstitute@gmail.com or via our online enquiry form.',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Contact', path: '/contact' },
+    ],
+  },
+  policies: {
+    title: 'Academic Policies & Regulations | Global Graduate Institute (GGI)',
+    description:
+      'Review academic integrity standards, grading oversight, graduation eligibility, and credential verification policies at Global Graduate Institute (GGI).',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Academic Policies', path: '/policies' },
+    ],
   },
   privacy: {
     title: 'Privacy Policy | Global Graduate Institute (GGI)',
     description:
       'Read how Global Graduate Institute protects applicant, student, faculty, and academic credential records.',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Privacy Policy', path: '/privacy' },
+    ],
   },
   terms: {
     title: 'Terms & Conditions | Global Graduate Institute (GGI)',
     description:
       'Review the institutional terms of use, academic integrity standards, and credential verification policies for Global Graduate Institute.',
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Terms & Conditions', path: '/terms' },
+    ],
   },
   verify: {
     title: 'Verify Official Document | Global Graduate Institute (GGI)',

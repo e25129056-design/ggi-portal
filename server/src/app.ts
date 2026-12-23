@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { User, Audit, ROLES, Role } from './models.js';
+import { User, Audit, Programme, ROLES, Role } from './models.js';
 import { academic } from './academic.js';
 import { awards } from './awards.js';
 import { portal } from './portal.js';
@@ -364,11 +364,23 @@ app.use('/api', (err: any, _req: Request, res: Response, _next: NextFunction) =>
 const PUBLIC_SITEMAP_PATHS = [
   { path: '/', priority: '1.0', changefreq: 'weekly' },
   { path: '/about', priority: '0.8', changefreq: 'monthly' },
+  { path: '/vision-mission', priority: '0.7', changefreq: 'monthly' },
+  { path: '/governance', priority: '0.7', changefreq: 'monthly' },
+  { path: '/schools', priority: '0.8', changefreq: 'monthly' },
   { path: '/programmes', priority: '0.9', changefreq: 'weekly' },
   { path: '/admissions', priority: '0.9', changefreq: 'weekly' },
+  { path: '/entry-requirements', priority: '0.8', changefreq: 'monthly' },
+  { path: '/tuition-fees', priority: '0.8', changefreq: 'monthly' },
+  { path: '/scholarships', priority: '0.7', changefreq: 'monthly' },
+  { path: '/academic-calendar', priority: '0.7', changefreq: 'weekly' },
+  { path: '/learning-teaching', priority: '0.7', changefreq: 'monthly' },
+  { path: '/student-services', priority: '0.6', changefreq: 'monthly' },
+  { path: '/library-resources', priority: '0.6', changefreq: 'monthly' },
   { path: '/research', priority: '0.7', changefreq: 'monthly' },
   { path: '/news', priority: '0.8', changefreq: 'weekly' },
+  { path: '/faq', priority: '0.7', changefreq: 'monthly' },
   { path: '/contact', priority: '0.7', changefreq: 'monthly' },
+  { path: '/policies', priority: '0.6', changefreq: 'monthly' },
   { path: '/privacy', priority: '0.3', changefreq: 'yearly' },
   { path: '/terms', priority: '0.3', changefreq: 'yearly' },
 ];
@@ -376,12 +388,24 @@ const PUBLIC_SITEMAP_PATHS = [
 const KNOWN_SPA_PATHS = new Set([
   '/',
   '/about',
+  '/vision-mission',
+  '/governance',
+  '/schools',
   '/programmes',
   '/admissions',
   '/apply',
+  '/entry-requirements',
+  '/tuition-fees',
+  '/scholarships',
+  '/academic-calendar',
+  '/learning-teaching',
+  '/student-services',
+  '/library-resources',
   '/research',
   '/news',
+  '/faq',
   '/contact',
+  '/policies',
   '/privacy',
   '/terms',
   '/verify',
@@ -389,18 +413,28 @@ const KNOWN_SPA_PATHS = new Set([
   '/set-password',
 ]);
 
+function toProgrammeSlug(p: any): string {
+  const s = String(p?.name || '')
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return s || String(p?._id || '');
+}
+
 app.get('/robots.txt', (req, res) => {
   const origin = getSiteUrl(req).replace(/\/+$/, '');
   const lines = [
     'User-agent: *',
     'Allow: /',
+    'Allow: /student-services',
     'Disallow: /api/',
     'Disallow: /login',
     'Disallow: /set-password',
     'Disallow: /verify/',
     'Disallow: /admin',
     'Disallow: /portal',
-    'Disallow: /student',
+    'Disallow: /student/',
     'Disallow: /lecturer',
     `Sitemap: ${origin}/sitemap.xml`,
     '',
@@ -408,11 +442,21 @@ app.get('/robots.txt', (req, res) => {
   res.type('text/plain').send(lines.join('\n'));
 });
 
-app.get('/sitemap.xml', (req, res) => {
+app.get('/sitemap.xml', async (req, res) => {
   const origin = getSiteUrl(req).replace(/\/+$/, '');
   const lastmod = new Date().toISOString().slice(0, 10);
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const urls = PUBLIC_SITEMAP_PATHS.map(
+  const entries = [...PUBLIC_SITEMAP_PATHS];
+  try {
+    const progs: any[] = await Programme.find({ published: { $ne: false } }).sort({ name: 1 });
+    for (const p of progs) {
+      const slug = toProgrammeSlug(p);
+      if (slug) entries.push({ path: `/programmes/${slug}`, priority: '0.8', changefreq: 'monthly' });
+    }
+  } catch {
+    // Keep static institutional URLs if database is temporarily unreachable
+  }
+  const urls = entries.map(
     (entry) =>
       `  <url>\n    <loc>${esc(origin + entry.path)}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>`
   ).join('\n');
@@ -427,7 +471,8 @@ if (fs.existsSync(webIndex)) {
   app.get(/^(?!\/api).*/, (req, res) => {
     const reqPath = req.path === '/' ? '/' : req.path.replace(/\/+$/, '');
     const isVerifyRoute = /^\/verify\/[A-Za-z0-9-]+$/.test(reqPath);
-    const status = KNOWN_SPA_PATHS.has(reqPath) || isVerifyRoute ? 200 : 404;
+    const isProgrammeRoute = /^\/programmes\/[a-z0-9-]+$/i.test(reqPath);
+    const status = KNOWN_SPA_PATHS.has(reqPath) || isVerifyRoute || isProgrammeRoute ? 200 : 404;
     res.status(status).sendFile(webIndex);
   });
 } else {

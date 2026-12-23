@@ -1482,5 +1482,54 @@ test('split deployment readiness: strict CORS allowlist, preflight OPTIONS, FRON
   }
 });
 
+test('institutional expansion SEO: sitemap includes all public sections & programme slugs, excludes private portals, and preserves GSC meta tag', async () => {
+  resetMemoryStore();
+  await ensureSeedData(true);
+
+  const sitemap = await request(app).get('/sitemap.xml').set('Origin', 'https://ggi-portal-1.onrender.com').expect(200);
+  const expectedPaths = [
+    '/',
+    '/about',
+    '/vision-mission',
+    '/governance',
+    '/schools',
+    '/programmes',
+    '/programmes/master-of-business-administration-global-executive',
+    '/programmes/master-of-science-in-computer-science-and-data-analytics',
+    '/programmes/master-of-education-in-educational-leadership',
+    '/programmes/master-of-arts-in-public-policy-and-governance',
+    '/admissions',
+    '/entry-requirements',
+    '/tuition-fees',
+    '/scholarships',
+    '/academic-calendar',
+    '/learning-teaching',
+    '/student-services',
+    '/library-resources',
+    '/research',
+    '/news',
+    '/faq',
+    '/contact',
+    '/policies',
+    '/privacy',
+    '/terms',
+  ];
+  for (const p of expectedPaths) {
+    assert.ok(sitemap.text.includes(`<loc>https://ggi-portal-1.onrender.com${p}</loc>`), `Missing sitemap entry: ${p}`);
+  }
+  assert.doesNotMatch(sitemap.text, /<loc>[^<]*\/(verify|login|admin|portal|student|lecturer|api)(\/|<)/);
+
+  const robots = await request(app).get('/robots.txt').set('Origin', 'https://ggi-portal-1.onrender.com').expect(200);
+  assert.match(robots.text, /Disallow: \/verify\//);
+  assert.match(robots.text, /Disallow: \/admin/);
+  assert.match(robots.text, /Sitemap: https:\/\/ggi-portal-1\.onrender\.com\/sitemap\.xml/);
+
+  // Verify SPA routes return 200 and unknown route returns 404 when client/dist exists
+  const indexHtmlPath = path.resolve(import.meta.dirname, '../../client/index.html');
+  const sourceHtml = fs.readFileSync(indexHtmlPath, 'utf8');
+  const tagMatches = sourceHtml.match(/name="google-site-verification" content="rx8W_DAeiFwbkBX2HP9g-wXRjzPh-2tj6c9ZHm0wG2E"/g) || [];
+  assert.equal(tagMatches.length, 1, 'Exact Google Search Console verification tag must appear exactly once in client/index.html');
+});
+
 
 

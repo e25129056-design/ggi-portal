@@ -15,23 +15,56 @@ import {
 } from 'lucide-react';
 import { api, AWARD_LEVELS, downloadAuthenticatedPdf, formatDate, formatMoney, normalizeAcademicEvent, resolveAssetUrl, STUDY_MODES, uploadFile, User } from '../lib/api';
 import { GGILogo, Modal, StatusText } from '../components/Shell';
+import { findProgrammeBySlug, programmeSlug } from '../lib/programmes';
+import { applySeo, buildProgrammeSeo } from '../lib/seo';
+import { InstitutionalPageId, InstitutionalPages } from '../components/InstitutionalPages';
+import { ProgrammeDetailPage } from '../components/ProgrammeDetailPage';
 
 export type PublicPage =
   | 'home'
   | 'about'
+  | 'vision-mission'
+  | 'governance'
+  | 'schools'
   | 'programmes'
+  | 'programme'
   | 'admissions'
+  | 'entry-requirements'
+  | 'tuition-fees'
+  | 'scholarships'
+  | 'academic-calendar'
+  | 'learning-teaching'
+  | 'student-services'
+  | 'library-resources'
   | 'research'
   | 'news'
+  | 'faq'
   | 'contact'
+  | 'policies'
   | 'privacy'
   | 'terms'
   | 'verify'
   | 'notfound';
 
+const INSTITUTIONAL_PAGE_IDS = new Set<string>([
+  'vision-mission',
+  'governance',
+  'schools',
+  'entry-requirements',
+  'tuition-fees',
+  'scholarships',
+  'academic-calendar',
+  'learning-teaching',
+  'student-services',
+  'library-resources',
+  'faq',
+  'policies',
+]);
+
 export function PublicSite({
   page,
   verifyCode,
+  programmeSlugParam,
   user,
   onNavigate,
   onOpenAuth,
@@ -39,8 +72,9 @@ export function PublicSite({
 }: {
   page: PublicPage;
   verifyCode?: string;
+  programmeSlugParam?: string;
   user: User | null;
-  onNavigate: (p: PublicPage, code?: string) => void;
+  onNavigate: (p: PublicPage, codeOrSlug?: string) => void;
   onOpenAuth: (mode: 'login' | 'register') => void;
   onSignOut: () => void;
 }) {
@@ -111,7 +145,25 @@ export function PublicSite({
   const newsItems = cms.filter((c) => c.section === 'news');
   const faqItems = cms.filter((c) => c.section === 'faq');
 
+  const activeProgramme = page === 'programme' ? findProgrammeBySlug(programmes, programmeSlugParam) : undefined;
+
+  // Refine SEO tags and BreadcrumbList when viewing an individual programme detail page
   useEffect(() => {
+    if (page !== 'programme' || !activeProgramme) return;
+    const slug = programmeSlug(activeProgramme);
+    applySeo(
+      buildProgrammeSeo(
+        activeProgramme.name,
+        slug,
+        activeProgramme.awardLevel,
+        activeProgramme.duration,
+        activeProgramme.description
+      )
+    );
+  }, [page, activeProgramme]);
+
+  useEffect(() => {
+    if (page === 'programme') return; // Handled directly inside ProgrammeDetailPage
     const id = 'ggi-schema-extras';
     let el = document.getElementById(id) as HTMLScriptElement | null;
     let payload: Record<string, any> | null = null;
@@ -120,22 +172,27 @@ export function PublicSite({
         '@context': 'https://schema.org',
         '@type': 'ItemList',
         name: 'Global Graduate Institute Postgraduate Programmes',
-        itemListElement: programmes.map((p, idx) => ({
-          '@type': 'ListItem',
-          position: idx + 1,
-          item: {
-            '@type': 'Course',
-            name: p.name,
-            description: p.description || `${p.awardLevel} programme at Global Graduate Institute.`,
-            provider: {
-              '@type': 'EducationalOrganization',
-              name: 'Global Graduate Institute',
-              sameAs: window.location.origin,
+        itemListElement: programmes.map((p, idx) => {
+          const s = programmeSlug(p);
+          return {
+            '@type': 'ListItem',
+            position: idx + 1,
+            url: `${window.location.origin}/programmes/${s}`,
+            item: {
+              '@type': 'Course',
+              name: p.name,
+              url: `${window.location.origin}/programmes/${s}`,
+              description: p.description || `${p.awardLevel} programme at Global Graduate Institute.`,
+              provider: {
+                '@type': 'EducationalOrganization',
+                name: 'Global Graduate Institute',
+                sameAs: window.location.origin,
+              },
             },
-          },
-        })),
+          };
+        }),
       };
-    } else if ((page === 'home' || page === 'admissions') && faqItems.length > 0) {
+    } else if ((page === 'home' || page === 'admissions' || page === 'faq') && faqItems.length > 0) {
       payload = {
         '@context': 'https://schema.org',
         '@type': 'FAQPage',
@@ -166,6 +223,11 @@ export function PublicSite({
     };
   }, [page, programmes, faqItems.length]);
   const testimonials = cms.filter((c) => c.section === 'testimonial');
+
+  const navLink = (p: PublicPage, codeOrSlug?: string) => (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    onNavigate(p, codeOrSlug);
+  };
 
   const schoolName = (sid: string) => schools.find((s) => String(s._id) === String(sid))?.name || 'Academic School';
 
@@ -263,29 +325,31 @@ export function PublicSite({
       {/* Top Bar (Clean 3-Zone Contract) */}
       <header className="sticky top-0 z-40 bg-white border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
-          <button
-            type="button"
-            onClick={() => onNavigate('home')}
+          <a
+            href="/"
+            onClick={navLink('home')}
             className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
           >
             <GGILogo size={34} />
             <span className="font-serif text-xl font-bold text-[#0b1f4b] tracking-tight whitespace-nowrap">
               Global Graduate Institute
             </span>
-          </button>
+          </a>
 
           <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-600" aria-label="Main navigation">
             {navLinks.map((l) => (
-              <button
+              <a
                 key={l.id}
-                type="button"
-                onClick={() => onNavigate(l.id)}
+                href={l.id === 'home' ? '/' : `/${l.id}`}
+                onClick={navLink(l.id)}
                 className={`whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 ${
-                  page === l.id ? 'border-[#c9a227] text-[#0b1f4b] font-semibold' : 'border-transparent hover:text-[#0b1f4b]'
+                  page === l.id || (l.id === 'programmes' && page === 'programme')
+                    ? 'border-[#c9a227] text-[#0b1f4b] font-semibold'
+                    : 'border-transparent hover:text-[#0b1f4b]'
                 }`}
               >
                 {l.label}
-              </button>
+              </a>
             ))}
           </nav>
 
@@ -440,38 +504,42 @@ export function PublicSite({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {programmes.slice(0, 4).map((p) => (
-                  <article key={p._id} className="bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col">
-                    <div className="h-44 bg-[#0b1f4b] overflow-hidden">
-                      <img
-                        src={p.imageUrl || '/assets/images/programme_business_exec_1797275954838.jpg'}
-                        alt={p.name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <div className="p-5 flex-1 flex flex-col">
-                      <div className="text-xs text-slate-500">
-                        {p.awardLevel} · {p.duration}
+                {programmes.slice(0, 4).map((p) => {
+                  const slug = programmeSlug(p);
+                  return (
+                    <article key={p._id} className="bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col">
+                      <div className="h-44 bg-[#0b1f4b] overflow-hidden">
+                        <img
+                          src={p.imageUrl || '/assets/images/programme_business_exec_1797275954838.jpg'}
+                          alt={`${p.name} at Global Graduate Institute`}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
                       </div>
-                      <h3 className="mt-1.5 text-lg font-bold text-[#0b1f4b] leading-snug">{p.name}</h3>
-                      <p className="mt-2 text-xs text-slate-600 line-clamp-3 flex-1">{p.description}</p>
-                      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                        <span className="font-mono text-[#0b1f4b] font-semibold tabular-nums">{p.credits} Credits</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedProg(p);
-                            onNavigate('programmes');
-                          }}
-                          className="font-semibold text-[#2447a8] hover:underline"
-                        >
-                          Details &rarr;
-                        </button>
+                      <div className="p-5 flex-1 flex flex-col">
+                        <div className="text-xs text-slate-500">
+                          {p.awardLevel} · {p.duration}
+                        </div>
+                        <h3 className="mt-1.5 text-lg font-bold text-[#0b1f4b] leading-snug">
+                          <a href={`/programmes/${slug}`} onClick={navLink('programme', slug)} className="hover:underline">
+                            {p.name}
+                          </a>
+                        </h3>
+                        <p className="mt-2 text-xs text-slate-600 line-clamp-3 flex-1">{p.description}</p>
+                        <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                          <span className="font-mono text-[#0b1f4b] font-semibold tabular-nums">{p.credits} Credits</span>
+                          <a
+                            href={`/programmes/${slug}`}
+                            onClick={navLink('programme', slug)}
+                            className="font-semibold text-[#2447a8] hover:underline"
+                          >
+                            Details &rarr;
+                          </a>
+                        </div>
                       </div>
-                    </div>
-                  </article>
-                ))}
+                    </article>
+                  );
+                })}
               </div>
             </section>
 
@@ -675,7 +743,42 @@ export function PublicSite({
                 </article>
               ))}
             </div>
+            <div className="bg-white border border-slate-200 rounded-lg p-6 flex flex-wrap gap-6 text-sm">
+              <a href="/vision-mission" onClick={navLink('vision-mission')} className="font-semibold text-[#2447a8] hover:underline">Vision &amp; Mission &rarr;</a>
+              <a href="/governance" onClick={navLink('governance')} className="font-semibold text-[#2447a8] hover:underline">Leadership &amp; Governance &rarr;</a>
+              <a href="/schools" onClick={navLink('schools')} className="font-semibold text-[#2447a8] hover:underline">Schools &amp; Faculties &rarr;</a>
+              <a href="/policies" onClick={navLink('policies')} className="font-semibold text-[#2447a8] hover:underline">Academic Policies &rarr;</a>
+            </div>
           </section>
+        )}
+
+        {/* ==================== INSTITUTIONAL SUB-PAGES ==================== */}
+        {INSTITUTIONAL_PAGE_IDS.has(page) && (
+          <InstitutionalPages
+            page={page as InstitutionalPageId}
+            inst={inst}
+            officialEmail={officialEmail}
+            schools={schools}
+            programmes={programmes}
+            aboutItems={aboutItems}
+            faqItems={faqItems}
+            activeYear={data?.activeYear}
+            activeSem={data?.activeSem}
+            onNavigate={onNavigate}
+          />
+        )}
+
+        {/* ==================== DEDICATED PROGRAMME DETAIL PAGE ==================== */}
+        {page === 'programme' && (
+          <ProgrammeDetailPage
+            programme={activeProgramme}
+            allProgrammes={programmes}
+            schools={schools}
+            officialEmail={officialEmail}
+            applicationFee={inst.applicationFee}
+            currency={inst.currency}
+            onNavigate={onNavigate}
+          />
         )}
 
         {/* ==================== PROGRAMMES DIRECTORY ==================== */}
@@ -755,20 +858,20 @@ export function PublicSite({
                     </dl>
                   </div>
                   <div className="mt-4 flex items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedProg(p)}
+                    <a
+                      href={`/programmes/${programmeSlug(p)}`}
+                      onClick={navLink('programme', programmeSlug(p))}
                       className="text-sm font-semibold text-[#2447a8] hover:underline"
                     >
-                      View Curriculum &amp; Requirements
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('admissions')}
+                      View Full Programme Page &rarr;
+                    </a>
+                    <a
+                      href="/admissions"
+                      onClick={navLink('admissions')}
                       className="px-4 py-2 rounded bg-[#0b1f4b] hover:bg-[#163475] text-white text-xs font-semibold"
                     >
                       Apply Now
-                    </button>
+                    </a>
                   </div>
                 </article>
               ))}
@@ -1262,40 +1365,52 @@ export function PublicSite({
             </div>
             <p className="mt-3 text-slate-300 italic font-serif text-sm">{inst.motto}</p>
             <p className="mt-2 text-slate-400 leading-relaxed">{inst.address}</p>
-          </div>
-          <div>
-            <h3 className="text-white font-semibold uppercase tracking-wider mb-3">University</h3>
-            <ul className="space-y-2">
-              <li><button type="button" onClick={() => onNavigate('about')} className="hover:text-white">About GGI</button></li>
-              <li><button type="button" onClick={() => onNavigate('programmes')} className="hover:text-white">Postgraduate Programmes</button></li>
-              <li><button type="button" onClick={() => onNavigate('research')} className="hover:text-white">Research &amp; Innovation</button></li>
-              <li><button type="button" onClick={() => onNavigate('news')} className="hover:text-white">News &amp; Events</button></li>
-            </ul>
-          </div>
-          <div>
-            <h3 className="text-white font-semibold uppercase tracking-wider mb-3">Admissions &amp; Registry</h3>
-            <ul className="space-y-2">
-              <li><button type="button" onClick={() => onNavigate('admissions')} className="hover:text-white">Apply Online</button></li>
-              <li><button type="button" onClick={() => onNavigate('verify')} className="hover:text-white">Verify Certificate / Transcript</button></li>
-              <li><button type="button" onClick={() => onOpenAuth('login')} className="hover:text-white">Student &amp; Staff Login</button></li>
-              <li><button type="button" onClick={() => onNavigate('contact')} className="hover:text-white">Contact Registry</button></li>
-            </ul>
-          </div>
-          <div>
-            <h3 className="text-white font-semibold uppercase tracking-wider mb-3">Governance &amp; Legal</h3>
-            <ul className="space-y-2">
-              <li><button type="button" onClick={() => onNavigate('privacy')} className="hover:text-white">Privacy Policy</button></li>
-              <li><button type="button" onClick={() => onNavigate('terms')} className="hover:text-white">Terms &amp; Conditions</button></li>
-            </ul>
-            <p className="mt-4">
-              <a href={`mailto:${officialEmail}`} className="text-slate-300 hover:text-white hover:underline break-all">
+            <p className="mt-3">
+              <a href={`mailto:${officialEmail}`} className="text-slate-200 hover:text-white hover:underline break-all">
                 {officialEmail}
               </a>
             </p>
           </div>
+          <div>
+            <h3 className="text-white font-semibold uppercase tracking-wider mb-3">University</h3>
+            <ul className="space-y-2">
+              <li><a href="/about" onClick={navLink('about')} className="hover:text-white">About GGI</a></li>
+              <li><a href="/vision-mission" onClick={navLink('vision-mission')} className="hover:text-white">Vision &amp; Mission</a></li>
+              <li><a href="/governance" onClick={navLink('governance')} className="hover:text-white">Leadership &amp; Governance</a></li>
+              <li><a href="/schools" onClick={navLink('schools')} className="hover:text-white">Schools &amp; Faculties</a></li>
+              <li><a href="/research" onClick={navLink('research')} className="hover:text-white">Research &amp; Publications</a></li>
+              <li><a href="/news" onClick={navLink('news')} className="hover:text-white">News &amp; Announcements</a></li>
+            </ul>
+          </div>
+          <div>
+            <h3 className="text-white font-semibold uppercase tracking-wider mb-3">Study &amp; Admissions</h3>
+            <ul className="space-y-2">
+              <li><a href="/programmes" onClick={navLink('programmes')} className="hover:text-white">Academic Programmes</a></li>
+              <li><a href="/admissions" onClick={navLink('admissions')} className="hover:text-white">Admissions &amp; Apply Online</a></li>
+              <li><a href="/entry-requirements" onClick={navLink('entry-requirements')} className="hover:text-white">Entry Requirements</a></li>
+              <li><a href="/tuition-fees" onClick={navLink('tuition-fees')} className="hover:text-white">Tuition &amp; Fees</a></li>
+              <li><a href="/scholarships" onClick={navLink('scholarships')} className="hover:text-white">Scholarships &amp; Assistance</a></li>
+              <li><a href="/academic-calendar" onClick={navLink('academic-calendar')} className="hover:text-white">Academic Calendar</a></li>
+            </ul>
+          </div>
+          <div>
+            <h3 className="text-white font-semibold uppercase tracking-wider mb-3">Resources &amp; Registry</h3>
+            <ul className="space-y-2">
+              <li><a href="/learning-teaching" onClick={navLink('learning-teaching')} className="hover:text-white">Learning &amp; Teaching</a></li>
+              <li><a href="/student-services" onClick={navLink('student-services')} className="hover:text-white">Student Services</a></li>
+              <li><a href="/library-resources" onClick={navLink('library-resources')} className="hover:text-white">Library &amp; Learning Resources</a></li>
+              <li><a href="/faq" onClick={navLink('faq')} className="hover:text-white">Frequently Asked Questions</a></li>
+              <li><a href="/verify" onClick={navLink('verify')} className="hover:text-white">Certificate Verification</a></li>
+              <li><a href="/policies" onClick={navLink('policies')} className="hover:text-white">Academic Policies</a></li>
+              <li><a href="/contact" onClick={navLink('contact')} className="hover:text-white">Contact Registry</a></li>
+              <li><a href="/privacy" onClick={navLink('privacy')} className="hover:text-white">Privacy Policy</a></li>
+              <li><a href="/terms" onClick={navLink('terms')} className="hover:text-white">Terms &amp; Conditions</a></li>
+              <li><button type="button" onClick={() => onOpenAuth('login')} className="hover:text-white">Student &amp; Staff Login</button></li>
+            </ul>
+          </div>
         </div>
         <div className="border-t border-white/10 py-4 px-4 sm:px-6 text-center text-xs text-slate-400">
-          &copy; {new Date().getFullYear()} Global Graduate Institute. All rights reserved.
+          &copy; {new Date().getFullYear()} Global Graduate Institute (GGI). All rights reserved.
         </div>
       </footer>
     </div>

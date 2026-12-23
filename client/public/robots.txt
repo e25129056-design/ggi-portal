@@ -1,10 +1,12 @@
 User-agent: *
 Allow: /
+Allow: /student-services
 Disallow: /api/
 Disallow: /login
 Disallow: /set-password
 Disallow: /verify/
 Disallow: /admin
 Disallow: /portal
-Disallow: /student
+Disallow: /student/
 Disallow: /lecturer
+Sitemap: https://ggi-portal-1.onrender.com/sitemap.xml

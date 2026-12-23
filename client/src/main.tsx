@@ -61,19 +61,38 @@ function SetPasswordPage({ onDone }: { onDone: () => void }) {
   );
 }
 
-function getInitialRoute(): { view: 'public' | 'auth' | 'set-password'; publicPage: PublicPage; verifyCode?: string } {
+function getInitialRoute(): {
+  view: 'public' | 'auth' | 'set-password';
+  publicPage: PublicPage;
+  verifyCode?: string;
+  programmeSlug?: string;
+} {
   const p = location.pathname === '/' ? '/' : location.pathname.replace(/\/+$/, '');
   const vMatch = p.match(/^\/verify(?:\/([^/]*))?$/);
+  const progMatch = p.match(/^\/programmes\/([a-z0-9-]+)$/i);
   if (p === '/') return { view: 'public', publicPage: 'home' };
   if (p === '/set-password') return { view: 'set-password', publicPage: 'home' };
   if (p === '/login') return { view: 'auth', publicPage: 'home' };
   if (vMatch) return { view: 'public', publicPage: 'verify', verifyCode: vMatch[1] };
+  if (progMatch) return { view: 'public', publicPage: 'programme', programmeSlug: progMatch[1] };
   if (p === '/about') return { view: 'public', publicPage: 'about' };
+  if (p === '/vision-mission') return { view: 'public', publicPage: 'vision-mission' };
+  if (p === '/governance') return { view: 'public', publicPage: 'governance' };
+  if (p === '/schools') return { view: 'public', publicPage: 'schools' };
   if (p === '/programmes') return { view: 'public', publicPage: 'programmes' };
   if (p === '/admissions' || p === '/apply') return { view: 'public', publicPage: 'admissions' };
+  if (p === '/entry-requirements') return { view: 'public', publicPage: 'entry-requirements' };
+  if (p === '/tuition-fees') return { view: 'public', publicPage: 'tuition-fees' };
+  if (p === '/scholarships') return { view: 'public', publicPage: 'scholarships' };
+  if (p === '/academic-calendar') return { view: 'public', publicPage: 'academic-calendar' };
+  if (p === '/learning-teaching') return { view: 'public', publicPage: 'learning-teaching' };
+  if (p === '/student-services') return { view: 'public', publicPage: 'student-services' };
+  if (p === '/library-resources') return { view: 'public', publicPage: 'library-resources' };
   if (p === '/research') return { view: 'public', publicPage: 'research' };
   if (p === '/news') return { view: 'public', publicPage: 'news' };
+  if (p === '/faq') return { view: 'public', publicPage: 'faq' };
   if (p === '/contact') return { view: 'public', publicPage: 'contact' };
+  if (p === '/policies') return { view: 'public', publicPage: 'policies' };
   if (p === '/privacy') return { view: 'public', publicPage: 'privacy' };
   if (p === '/terms') return { view: 'public', publicPage: 'terms' };
   return { view: 'public', publicPage: 'notfound' };
@@ -88,12 +107,14 @@ function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [publicPage, setPublicPage] = useState<PublicPage>(init.publicPage);
   const [verifyCode, setVerifyCode] = useState<string | undefined>(init.verifyCode);
+  const [activeProgSlug, setActiveProgSlug] = useState<string | undefined>(init.programmeSlug);
 
   useEffect(() => {
     const onPop = () => {
       const r = getInitialRoute();
       setPublicPage(r.publicPage);
       setVerifyCode(r.verifyCode);
+      setActiveProgSlug(r.programmeSlug);
       setView(r.view === 'set-password' ? 'set-password' : r.view === 'auth' ? 'auth' : 'public');
     };
     window.addEventListener('popstate', onPop);
@@ -128,6 +149,21 @@ function App() {
       });
       return;
     }
+    if (publicPage === 'programme') {
+      // Dedicated programme SEO is refined inside PublicSite once programme data loads
+      const slug = activeProgSlug || '';
+      applySeo({
+        title: 'Postgraduate Programme | Global Graduate Institute (GGI)',
+        description: 'Explore curriculum, duration, entry requirements, and published tuition at Global Graduate Institute (GGI).',
+        path: slug ? `/programmes/${slug}` : '/programmes',
+        robots: 'index, follow',
+        breadcrumbs: [
+          { name: 'Home', path: '/' },
+          { name: 'Postgraduate Programmes', path: '/programmes' },
+        ],
+      });
+      return;
+    }
     const meta = PUBLIC_PAGE_SEO[publicPage] || PUBLIC_PAGE_SEO.home;
     const path =
       publicPage === 'home'
@@ -138,7 +174,7 @@ function App() {
             ? location.pathname
             : `/${publicPage}`;
     applySeo({ ...meta, path });
-  }, [view, publicPage, verifyCode]);
+  }, [view, publicPage, verifyCode, activeProgSlug]);
 
   useEffect(() => {
     api<User>('/me')
@@ -157,14 +193,31 @@ function App() {
     setUser(null);
     setView('public');
     setPublicPage('home');
+    setActiveProgSlug(undefined);
     history.pushState(null, '', '/');
   };
 
-  const navigatePublic = (p: PublicPage, code?: string) => {
+  const navigatePublic = (p: PublicPage, codeOrSlug?: string) => {
     setPublicPage(p);
-    setVerifyCode(code);
+    if (p === 'verify') {
+      setVerifyCode(codeOrSlug);
+      setActiveProgSlug(undefined);
+    } else if (p === 'programme') {
+      setActiveProgSlug(codeOrSlug);
+      setVerifyCode(undefined);
+    } else {
+      setVerifyCode(undefined);
+      setActiveProgSlug(undefined);
+    }
     setView('public');
-    const url = p === 'home' ? '/' : p === 'verify' && code ? `/verify/${encodeURIComponent(code)}` : `/${p}`;
+    const url =
+      p === 'home'
+        ? '/'
+        : p === 'verify' && codeOrSlug
+          ? `/verify/${encodeURIComponent(codeOrSlug)}`
+          : p === 'programme' && codeOrSlug
+            ? `/programmes/${encodeURIComponent(codeOrSlug)}`
+            : `/${p}`;
     history.pushState(null, '', url);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -234,6 +287,7 @@ function App() {
     <PublicSite
       page={publicPage}
       verifyCode={verifyCode}
+      programmeSlugParam={activeProgSlug}
       user={user}
       onNavigate={navigatePublic}
       onOpenAuth={(m) => {
