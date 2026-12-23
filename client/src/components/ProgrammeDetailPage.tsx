@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, Calendar, CheckCircle2, Clock, GraduationCap, ShieldCheck } from 'lucide-react';
-import { formatMoney } from '../lib/api';
+import { formatMoney, resolveAssetUrl } from '../lib/api';
 import {
   buildProgrammeFaqs,
   buildProgrammeObjectives,
@@ -13,6 +13,7 @@ import type { PublicPage } from '../pages/PublicSite';
 
 export function ProgrammeDetailPage({
   programme,
+  loading = false,
   allProgrammes,
   schools,
   officialEmail,
@@ -21,6 +22,7 @@ export function ProgrammeDetailPage({
   onNavigate,
 }: {
   programme?: PublicProgramme;
+  loading?: boolean;
   allProgrammes: PublicProgramme[];
   schools: PublicSchool[];
   officialEmail: string;
@@ -114,6 +116,13 @@ export function ProgrammeDetailPage({
   }, [programme, officialEmail, currency]);
 
   if (!programme) {
+    if (loading) {
+      return (
+        <section className="max-w-3xl mx-auto px-4 sm:px-6 py-24 text-center text-sm text-slate-600">
+          Loading programme details…
+        </section>
+      );
+    }
     return (
       <section className="max-w-3xl mx-auto px-4 sm:px-6 py-20 text-center space-y-5">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c9a227]">Programme Catalogue</p>
@@ -190,7 +199,7 @@ export function ProgrammeDetailPage({
             <div className="lg:col-span-4">
               <div className="rounded-lg overflow-hidden border border-white/15 bg-[#071535] h-56 sm:h-64">
                 <img
-                  src={programme.imageUrl || '/assets/images/programme_business_exec_1797275954838.jpg'}
+                  src={resolveAssetUrl(programme.imageUrl) || '/assets/images/programme_business_exec_1797275954838.jpg'}
                   alt={`${programme.name} at Global Graduate Institute`}
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"

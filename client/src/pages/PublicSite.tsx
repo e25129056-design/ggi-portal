@@ -16,7 +16,7 @@ import {
 import { api, AWARD_LEVELS, downloadAuthenticatedPdf, formatDate, formatMoney, normalizeAcademicEvent, resolveAssetUrl, STUDY_MODES, uploadFile, User } from '../lib/api';
 import { GGILogo, Modal, StatusText } from '../components/Shell';
 import { findProgrammeBySlug, programmeSlug } from '../lib/programmes';
-import { applySeo, buildProgrammeSeo } from '../lib/seo';
+import { applySeo, buildProgrammeSeo, PUBLIC_PAGE_SEO } from '../lib/seo';
 import { InstitutionalPageId, InstitutionalPages } from '../components/InstitutionalPages';
 import { ProgrammeDetailPage } from '../components/ProgrammeDetailPage';
 
@@ -79,6 +79,7 @@ export function PublicSite({
   onSignOut: () => void;
 }) {
   const [data, setData] = useState<any>(null);
+  const [overviewLoaded, setOverviewLoaded] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [selectedProg, setSelectedProg] = useState<any>(null);
   const [progSearch, setProgSearch] = useState('');
@@ -104,7 +105,10 @@ export function PublicSite({
   const [appErr, setAppErr] = useState('');
 
   useEffect(() => {
-    api('/public/overview').then(setData).catch(() => {});
+    api('/public/overview')
+      .then(setData)
+      .catch(() => {})
+      .finally(() => setOverviewLoaded(true));
   }, []);
 
   useEffect(() => {
@@ -147,20 +151,28 @@ export function PublicSite({
 
   const activeProgramme = page === 'programme' ? findProgrammeBySlug(programmes, programmeSlugParam) : undefined;
 
-  // Refine SEO tags and BreadcrumbList when viewing an individual programme detail page
+  // Refine SEO tags and BreadcrumbList when viewing an individual programme detail page, and prevent soft-404 indexing
   useEffect(() => {
-    if (page !== 'programme' || !activeProgramme) return;
-    const slug = programmeSlug(activeProgramme);
-    applySeo(
-      buildProgrammeSeo(
-        activeProgramme.name,
-        slug,
-        activeProgramme.awardLevel,
-        activeProgramme.duration,
-        activeProgramme.description
-      )
-    );
-  }, [page, activeProgramme]);
+    if (page !== 'programme') return;
+    if (activeProgramme) {
+      const slug = programmeSlug(activeProgramme);
+      applySeo(
+        buildProgrammeSeo(
+          activeProgramme.name,
+          slug,
+          activeProgramme.awardLevel,
+          activeProgramme.duration,
+          activeProgramme.description
+        )
+      );
+    } else if (overviewLoaded) {
+      applySeo({
+        ...PUBLIC_PAGE_SEO.notfound,
+        title: 'Programme Not Found | Global Graduate Institute (GGI)',
+        path: location.pathname,
+      });
+    }
+  }, [page, activeProgramme, overviewLoaded]);
 
   useEffect(() => {
     if (page === 'programme') return; // Handled directly inside ProgrammeDetailPage
@@ -510,7 +522,7 @@ export function PublicSite({
                     <article key={p._id} className="bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col">
                       <div className="h-44 bg-[#0b1f4b] overflow-hidden">
                         <img
-                          src={p.imageUrl || '/assets/images/programme_business_exec_1797275954838.jpg'}
+                          src={resolveAssetUrl(p.imageUrl) || '/assets/images/programme_business_exec_1797275954838.jpg'}
                           alt={`${p.name} at Global Graduate Institute`}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
@@ -772,6 +784,7 @@ export function PublicSite({
         {page === 'programme' && (
           <ProgrammeDetailPage
             programme={activeProgramme}
+            loading={!overviewLoaded}
             allProgrammes={programmes}
             schools={schools}
             officialEmail={officialEmail}
