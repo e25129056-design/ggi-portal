@@ -7,6 +7,7 @@ import { StudentPortal } from './pages/StudentPortal';
 import { LecturerPortal } from './pages/LecturerPortal';
 import { AdminPortal } from './pages/AdminPortal';
 import { GGILogo } from './components/Shell';
+import { applySeo, PUBLIC_PAGE_SEO } from './lib/seo';
 import './style.css';
 
 function SetPasswordPage({ onDone }: { onDone: () => void }) {
@@ -61,8 +62,9 @@ function SetPasswordPage({ onDone }: { onDone: () => void }) {
 }
 
 function getInitialRoute(): { view: 'public' | 'auth' | 'set-password'; publicPage: PublicPage; verifyCode?: string } {
-  const p = location.pathname;
+  const p = location.pathname === '/' ? '/' : location.pathname.replace(/\/+$/, '');
   const vMatch = p.match(/^\/verify(?:\/([^/]*))?$/);
+  if (p === '/') return { view: 'public', publicPage: 'home' };
   if (p === '/set-password') return { view: 'set-password', publicPage: 'home' };
   if (p === '/login') return { view: 'auth', publicPage: 'home' };
   if (vMatch) return { view: 'public', publicPage: 'verify', verifyCode: vMatch[1] };
@@ -74,7 +76,7 @@ function getInitialRoute(): { view: 'public' | 'auth' | 'set-password'; publicPa
   if (p === '/contact') return { view: 'public', publicPage: 'contact' };
   if (p === '/privacy') return { view: 'public', publicPage: 'privacy' };
   if (p === '/terms') return { view: 'public', publicPage: 'terms' };
-  return { view: 'public', publicPage: 'home' };
+  return { view: 'public', publicPage: 'notfound' };
 }
 
 function App() {
@@ -86,6 +88,57 @@ function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [publicPage, setPublicPage] = useState<PublicPage>(init.publicPage);
   const [verifyCode, setVerifyCode] = useState<string | undefined>(init.verifyCode);
+
+  useEffect(() => {
+    const onPop = () => {
+      const r = getInitialRoute();
+      setPublicPage(r.publicPage);
+      setVerifyCode(r.verifyCode);
+      setView(r.view === 'set-password' ? 'set-password' : r.view === 'auth' ? 'auth' : 'public');
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    if (view === 'portal') {
+      applySeo({
+        title: 'GGI Institutional Portal',
+        description: 'Private authenticated portal for Global Graduate Institute.',
+        path: location.pathname,
+        robots: 'noindex, nofollow, noarchive',
+      });
+      return;
+    }
+    if (view === 'auth') {
+      applySeo({
+        title: 'Portal Sign In | Global Graduate Institute',
+        description: 'Sign in to the Global Graduate Institute student, lecturer, applicant, or administrator portal.',
+        path: '/login',
+        robots: 'noindex, nofollow, noarchive',
+      });
+      return;
+    }
+    if (view === 'set-password') {
+      applySeo({
+        title: 'Set Password | Global Graduate Institute',
+        description: 'Activate your Global Graduate Institute portal password.',
+        path: '/set-password',
+        robots: 'noindex, nofollow, noarchive',
+      });
+      return;
+    }
+    const meta = PUBLIC_PAGE_SEO[publicPage] || PUBLIC_PAGE_SEO.home;
+    const path =
+      publicPage === 'home'
+        ? '/'
+        : publicPage === 'verify' && verifyCode
+          ? `/verify/${encodeURIComponent(verifyCode)}`
+          : publicPage === 'notfound'
+            ? location.pathname
+            : `/${publicPage}`;
+    applySeo({ ...meta, path });
+  }, [view, publicPage, verifyCode]);
 
   useEffect(() => {
     api<User>('/me')

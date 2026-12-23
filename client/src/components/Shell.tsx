@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { Bell, ChevronRight, LogOut, Menu, X } from 'lucide-react';
-import { api, formatDate, getAuthHeaders, User } from '../lib/api';
+import { api, apiUrl, formatDate, getAuthHeaders, User } from '../lib/api';
 
 export function GGILogo({ light = false, size = 38 }: { light?: boolean; size?: number }) {
   return (
@@ -122,7 +122,7 @@ export function AvatarPhoto({
       setSrc(url);
       return;
     }
-    fetch(url, { credentials: 'include', headers: getAuthHeaders() })
+    fetch(apiUrl(url), { credentials: 'include', headers: getAuthHeaders() })
       .then((r) => (r.ok ? r.blob() : Promise.reject(new Error('load failed'))))
       .then((blob) => {
         if (!active) return;

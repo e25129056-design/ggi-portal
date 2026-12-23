@@ -420,9 +420,9 @@ export function GovernanceViews({
           <label className="font-medium text-slate-700">Institution Name<input name="name" defaultValue={instSettings.name} required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
           <label className="font-medium text-slate-700">Short Name<input name="shortName" defaultValue={instSettings.shortName} required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
           <label className="font-medium text-slate-700">Motto<input name="motto" defaultValue={instSettings.motto} required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
-          <label className="font-medium text-slate-700">Admissions Email<input name="contactEmail" type="email" defaultValue={instSettings.contactEmail} required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
-          <label className="font-medium text-slate-700">Registry Support Email<input name="supportEmail" type="email" defaultValue={instSettings.supportEmail} required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
-          <label className="font-medium text-slate-700">Phone<input name="phone" defaultValue={instSettings.phone} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
+          <label className="font-medium text-slate-700">Admissions &amp; Official Email<input name="contactEmail" type="email" defaultValue={instSettings.contactEmail || 'globalgraduationinstitute@gmail.com'} required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
+          <label className="font-medium text-slate-700">Registry Support Email<input name="supportEmail" type="email" defaultValue={instSettings.supportEmail || 'globalgraduationinstitute@gmail.com'} required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
+          <input name="phone" type="hidden" value="" />
           <label className="font-medium text-slate-700">Application Fee<input name="applicationFee" type="number" min="0" defaultValue={instSettings.applicationFee} required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
           <label className="font-medium text-slate-700">Currency<input name="currency" defaultValue={instSettings.currency || 'USD'} required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
         </div>

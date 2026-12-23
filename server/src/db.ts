@@ -52,12 +52,21 @@ function saveStore() {
   if (isTestEnv() || !memoryStore) return;
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    const tmpFile = `${STORE_PATH}.tmp`;
+    const tmpFile = `${STORE_PATH}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
     fs.writeFileSync(tmpFile, JSON.stringify(memoryStore));
     fs.renameSync(tmpFile, STORE_PATH);
   } catch {
     // ignore ephemeral disk write failures
   }
+}
+
+export function reloadStoreFromDisk(): StoreData {
+  memoryStore = null;
+  return loadStore();
+}
+
+export function getLocalStorePath(): string {
+  return STORE_PATH;
 }
 
 export function resetMemoryStore() {
@@ -92,19 +101,36 @@ export function sanitizeMongoMessage(msg: string): string {
   return String(msg || 'Connection failed').replace(/mongodb(?:\+srv)?:\/\/[^\s@]+@/gi, 'mongodb://***:***@');
 }
 
+function isPlaceholderMongoUri(uri: string): boolean {
+  return /your_cluster|<cluster|<username|<password|your-cluster|example\.mongodb\.net/i.test(uri);
+}
+
+function getMongoCandidates(): Array<{ name: string; uri: string; isPlaceholder: boolean }> {
+  const keys = ['MONGODB_URI', 'MONGO_URI', 'MONGO_URL', 'MONGODB_URL'] as const;
+  const seen = new Set<string>();
+  const real: Array<{ name: string; uri: string; isPlaceholder: boolean }> = [];
+  const placeholders: Array<{ name: string; uri: string; isPlaceholder: boolean }> = [];
+  for (const name of keys) {
+    const raw = (process.env[name] || '').trim().replace(/^["']|["']$/g, '');
+    if (!raw || seen.has(raw)) continue;
+    seen.add(raw);
+    const isPlaceholder = isPlaceholderMongoUri(raw);
+    const entry = { name, uri: raw, isPlaceholder };
+    if (isPlaceholder) placeholders.push(entry);
+    else real.push(entry);
+  }
+  return [...real, ...placeholders];
+}
+
 function resolveMongoUri(): string {
-  const raw =
-    process.env.MONGODB_URI ||
-    process.env.MONGO_URI ||
-    process.env.MONGO_URL ||
-    process.env.MONGODB_URL ||
-    '';
-  return raw.trim().replace(/^["']|["']$/g, '');
+  const candidates = getMongoCandidates();
+  const real = candidates.find((c) => !c.isPlaceholder);
+  return real ? real.uri : candidates[0]?.uri || '';
 }
 
 export function getMongoDiagnostics() {
   return {
-    configured: mongoState.configured || Boolean(resolveMongoUri()),
+    configured: mongoState.configured || getMongoCandidates().length > 0,
     connected: isLiveMongo(),
     error: isLiveMongo() ? '' : mongoState.lastError,
   };
@@ -113,9 +139,9 @@ export function getMongoDiagnostics() {
 let listenersAttached = false;
 
 export async function connectMongo(): Promise<boolean> {
-  const rawUri = resolveMongoUri();
-  mongoState.configured = Boolean(rawUri);
-  if (!rawUri) {
+  const candidates = getMongoCandidates();
+  mongoState.configured = candidates.length > 0;
+  if (!candidates.length) {
     mongoState.lastError = '';
     console.log('MONGODB_URI not set — running with local workspace repository store');
     return false;
@@ -132,25 +158,41 @@ export async function connectMongo(): Promise<boolean> {
     });
   }
 
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      await mongoose.connect(rawUri, {
-        serverSelectionTimeoutMS: 10_000,
-        connectTimeoutMS: 10_000,
-        socketTimeoutMS: 45_000,
-      });
-      mongoState.lastError = '';
-      console.log('Connected to MongoDB');
-      return true;
-    } catch (err: any) {
-      mongoState.lastError = sanitizeMongoMessage(err?.message || 'Unable to reach MongoDB server');
-      if (attempt === 1) {
-        await new Promise((r) => setTimeout(r, 1200));
-        continue;
+  const actionable = candidates.filter((c) => !c.isPlaceholder);
+  if (!actionable.length) {
+    const names = candidates.map((c) => c.name).join(', ');
+    mongoState.lastError = `Configured MongoDB variable(s) (${names}) still contain a placeholder host.`;
+    console.warn(`MongoDB unavailable (${mongoState.lastError}) — running with local workspace repository store`);
+    return false;
+  }
+
+  const skippedPlaceholders = candidates.filter((c) => c.isPlaceholder).map((c) => c.name);
+  if (skippedPlaceholders.length) {
+    console.warn(`Skipping placeholder MongoDB env var(s): ${skippedPlaceholders.join(', ')}`);
+  }
+
+  for (const candidate of actionable) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await mongoose.connect(candidate.uri, {
+          serverSelectionTimeoutMS: 10_000,
+          connectTimeoutMS: 10_000,
+          socketTimeoutMS: 45_000,
+        });
+        mongoState.lastError = '';
+        console.log(`Connected to MongoDB (via ${candidate.name})`);
+        return true;
+      } catch (err: any) {
+        mongoState.lastError = sanitizeMongoMessage(err?.message || 'Unable to reach MongoDB server');
+        if (attempt === 1) {
+          await new Promise((r) => setTimeout(r, 1200));
+          continue;
+        }
+        console.warn(`MongoDB candidate ${candidate.name} unavailable (${mongoState.lastError})`);
       }
-      console.warn(`MongoDB unavailable (${mongoState.lastError}) — running with local workspace repository store`);
     }
   }
+  console.warn(`MongoDB unavailable (${mongoState.lastError}) — running with local workspace repository store`);
   return false;
 }
 

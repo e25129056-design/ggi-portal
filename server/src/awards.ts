@@ -40,16 +40,18 @@ const gpaRulesBody = z.object({
 });
 
 export function getSiteUrl(req: Request) {
-  const envUrl = process.env.SITE_URL?.trim();
-  if (envUrl && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(envUrl)) {
-    return envUrl.replace(/\/$/, '');
+  const candidates = [process.env.SITE_URL?.trim(), process.env.FRONTEND_URL?.trim()].filter(Boolean) as string[];
+  for (const envUrl of candidates) {
+    if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(envUrl)) {
+      return envUrl.replace(/\/+$/, '');
+    }
   }
   const origin = req.get('origin');
-  if (origin && /^https?:\/\//i.test(origin)) return origin.replace(/\/$/, '');
+  if (origin && /^https?:\/\//i.test(origin)) return origin.replace(/\/+$/, '');
   const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
   const host = req.get('x-forwarded-host') || req.get('host');
   if (host) return `${proto}://${host}`;
-  return (envUrl || 'http://localhost:3000').replace(/\/$/, '');
+  return (candidates[0] || 'http://localhost:3000').replace(/\/+$/, '');
 }
 
 export function drawGgiCrest(doc: PDFKit.PDFDocument, cx: number, cy: number) {
@@ -272,27 +274,38 @@ export function awards(app: Express, allow: (...r: Role[]) => RequestHandler) {
     const rulesDoc: any = await Setting.findById('gpaRules');
     const decimals = (rulesDoc?.gpaRules as GpaRules | undefined)?.roundingDecimals ?? 2;
     const graduated = Boolean(await Graduation.exists({ student: student._id }));
-    const code = randomBytes(10).toString('hex').toUpperCase();
     const finalIssuedAt = issuedAt || new Date().toISOString().slice(0, 10);
-    await Credential.create({
-      code,
-      student: student._id,
-      type,
-      issuedAt: finalIssuedAt,
-      data: {
-        name: student.name,
-        studentId: student.studentId,
-        avatarUrl: student.avatarUrl || stuUser?.avatarUrl || '',
-        programme: programme?.name || 'Postgraduate Programme',
-        awardLevel: programme?.awardLevel || 'Postgraduate Award',
-        graduated,
-        cgpa: gpa(
-          semesters.flatMap((s) => s.modules),
-          decimals
-        ),
-        semesters: type === 'Transcript' ? semesters : undefined,
-      },
-    });
+    let code = '';
+    let created = false;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      code = randomBytes(10).toString('hex').toUpperCase();
+      try {
+        await Credential.create({
+          code,
+          student: student._id,
+          type,
+          issuedAt: finalIssuedAt,
+          data: {
+            name: student.name,
+            studentId: student.studentId,
+            avatarUrl: student.avatarUrl || stuUser?.avatarUrl || '',
+            programme: programme?.name || 'Postgraduate Programme',
+            awardLevel: programme?.awardLevel || 'Postgraduate Award',
+            graduated,
+            cgpa: gpa(
+              semesters.flatMap((s) => s.modules),
+              decimals
+            ),
+            semesters: type === 'Transcript' ? semesters : undefined,
+          },
+        });
+        created = true;
+        break;
+      } catch (e: any) {
+        if (e?.code !== 11000) throw e;
+      }
+    }
+    if (!created) return void res.status(503).json({ error: 'Unable to allocate unique verification code. Please retry.' });
     if (student.userId) {
       await createNotification({
         userId: String(student.userId),
@@ -435,12 +448,17 @@ export function awards(app: Express, allow: (...r: Role[]) => RequestHandler) {
   });
 
   app.post('/api/credentials/:code/revoke', registry, async (req, res) => {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    if (!/^[A-Z0-9-]{6,40}$/.test(code)) return void bad(res, 'Invalid credential code');
+    const b = z.object({ reason: z.string().trim().max(300).optional() }).safeParse(req.body ?? {});
+    if (!b.success) return void bad(res, 'Invalid revocation reason');
     const c: any = await Credential.findOneAndUpdate(
-      { code: String(req.params.code) },
-      { revoked: true, revokedReason: String(req.body.reason || 'Revoked by Academic Registry'), revokedBy: res.locals.user.id }
+      { code },
+      { revoked: true, revokedReason: b.data.reason || 'Revoked by Academic Registry', revokedBy: res.locals.user.id },
+      { new: true }
     );
     if (!c) return void bad(res, 'Credential not found');
-    await log(res, 'revoke', c.get('code'));
+    await log(res, 'revoke', code);
     res.json({ ok: true });
   });
 
@@ -463,6 +481,9 @@ export function awards(app: Express, allow: (...r: Role[]) => RequestHandler) {
     if (!id.safeParse(trId).success) return void bad(res, 'Invalid request');
     const tr: any = await TranscriptRequest.findById(trId);
     if (!tr) return void res.status(404).json({ error: 'Transcript request not found' });
+    if (tr.status === 'Issued' && tr.credentialCode) {
+      return void res.status(409).json({ error: 'This transcript request has already been issued.', code: tr.credentialCode });
+    }
     const student: any = await Student.findById(String(tr.studentId));
     if (!student) return void bad(res, 'Student not found');
     const semesters: any[] = await approved(student._id);
@@ -470,23 +491,34 @@ export function awards(app: Express, allow: (...r: Role[]) => RequestHandler) {
     const programme: any = await Programme.findById(student.programme);
     const stuUser: any = student.userId ? await User.findById(String(student.userId)) : null;
     const graduated = Boolean(await Graduation.exists({ student: student._id }));
-    const code = randomBytes(10).toString('hex').toUpperCase();
-    await Credential.create({
-      code,
-      student: student._id,
-      type: 'Transcript',
-      issuedAt: new Date().toISOString().slice(0, 10),
-      data: {
-        name: student.name,
-        studentId: student.studentId,
-        avatarUrl: student.avatarUrl || stuUser?.avatarUrl || '',
-        programme: programme?.name || 'Postgraduate Programme',
-        awardLevel: programme?.awardLevel || 'Postgraduate Award',
-        graduated,
-        cgpa: gpa(semesters.flatMap((s) => s.modules)),
-        semesters,
-      },
-    });
+    let code = '';
+    let created = false;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      code = randomBytes(10).toString('hex').toUpperCase();
+      try {
+        await Credential.create({
+          code,
+          student: student._id,
+          type: 'Transcript',
+          issuedAt: new Date().toISOString().slice(0, 10),
+          data: {
+            name: student.name,
+            studentId: student.studentId,
+            avatarUrl: student.avatarUrl || stuUser?.avatarUrl || '',
+            programme: programme?.name || 'Postgraduate Programme',
+            awardLevel: programme?.awardLevel || 'Postgraduate Award',
+            graduated,
+            cgpa: gpa(semesters.flatMap((s) => s.modules)),
+            semesters,
+          },
+        });
+        created = true;
+        break;
+      } catch (e: any) {
+        if (e?.code !== 11000) throw e;
+      }
+    }
+    if (!created) return void res.status(503).json({ error: 'Unable to allocate unique verification code. Please retry.' });
     tr.set({ status: 'Issued', credentialCode: code, processedBy: res.locals.user.id });
     await tr.save();
     await createNotification({
@@ -503,9 +535,11 @@ export function awards(app: Express, allow: (...r: Role[]) => RequestHandler) {
   app.post('/api/transcript-requests/:id/reject', registry, async (req, res) => {
     const trId = String(req.params.id);
     if (!id.safeParse(trId).success) return void bad(res, 'Invalid request');
+    const b = z.object({ notes: z.string().trim().max(500).optional() }).safeParse(req.body ?? {});
+    if (!b.success) return void bad(res, 'Invalid notes');
     const tr: any = await TranscriptRequest.findByIdAndUpdate(
       trId,
-      { status: 'Rejected', notes: String(req.body.notes || ''), processedBy: res.locals.user.id },
+      { status: 'Rejected', notes: b.data.notes || '', processedBy: res.locals.user.id },
       { new: true }
     );
     if (!tr) return void res.status(404).json({ error: 'Request not found' });

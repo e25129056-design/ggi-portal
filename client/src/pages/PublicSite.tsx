@@ -9,12 +9,11 @@ import {
   Mail,
   MapPin,
   Menu,
-  Phone,
   Search,
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { api, AWARD_LEVELS, downloadAuthenticatedPdf, formatDate, formatMoney, normalizeAcademicEvent, STUDY_MODES, uploadFile, User } from '../lib/api';
+import { api, AWARD_LEVELS, downloadAuthenticatedPdf, formatDate, formatMoney, normalizeAcademicEvent, resolveAssetUrl, STUDY_MODES, uploadFile, User } from '../lib/api';
 import { GGILogo, Modal, StatusText } from '../components/Shell';
 
 export type PublicPage =
@@ -27,7 +26,8 @@ export type PublicPage =
   | 'contact'
   | 'privacy'
   | 'terms'
-  | 'verify';
+  | 'verify'
+  | 'notfound';
 
 export function PublicSite({
   page,
@@ -93,12 +93,15 @@ export function PublicSite({
     name: 'Global Graduate Institute',
     shortName: 'GGI',
     motto: 'Knowledge, Leadership and Excellence',
-    contactEmail: 'admissions@ggi.edu.example',
-    phone: '+44 (0) 20 7946 0192',
+    contactEmail: 'globalgraduationinstitute@gmail.com',
+    supportEmail: 'globalgraduationinstitute@gmail.com',
     address: 'Academic Senate House, Global Online Campus',
     applicationFee: 75,
     currency: 'USD',
   };
+  const officialEmail = inst.contactEmail && !String(inst.contactEmail).includes('ggi.edu.example')
+    ? inst.contactEmail
+    : 'globalgraduationinstitute@gmail.com';
   const schools: any[] = data?.schools ?? [];
   const programmes: any[] = data?.programmes ?? [];
   const cms: any[] = data?.cms ?? [];
@@ -107,6 +110,61 @@ export function PublicSite({
   const researchItems = cms.filter((c) => c.section === 'research');
   const newsItems = cms.filter((c) => c.section === 'news');
   const faqItems = cms.filter((c) => c.section === 'faq');
+
+  useEffect(() => {
+    const id = 'ggi-schema-extras';
+    let el = document.getElementById(id) as HTMLScriptElement | null;
+    let payload: Record<string, any> | null = null;
+    if (page === 'programmes' && programmes.length > 0) {
+      payload = {
+        '@context': 'https://schema.org',
+        '@type': 'ItemList',
+        name: 'Global Graduate Institute Postgraduate Programmes',
+        itemListElement: programmes.map((p, idx) => ({
+          '@type': 'ListItem',
+          position: idx + 1,
+          item: {
+            '@type': 'Course',
+            name: p.name,
+            description: p.description || `${p.awardLevel} programme at Global Graduate Institute.`,
+            provider: {
+              '@type': 'EducationalOrganization',
+              name: 'Global Graduate Institute',
+              sameAs: window.location.origin,
+            },
+          },
+        })),
+      };
+    } else if ((page === 'home' || page === 'admissions') && faqItems.length > 0) {
+      payload = {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: faqItems.map((f) => ({
+          '@type': 'Question',
+          name: f.title,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: f.body || f.summary || '',
+          },
+        })),
+      };
+    }
+    if (payload) {
+      if (!el) {
+        el = document.createElement('script');
+        el.type = 'application/ld+json';
+        el.id = id;
+        document.head.appendChild(el);
+      }
+      el.textContent = JSON.stringify(payload);
+    } else if (el) {
+      el.remove();
+    }
+    return () => {
+      const existing = document.getElementById(id);
+      if (existing && (page === 'verify' || page === 'notfound')) existing.remove();
+    };
+  }, [page, programmes, faqItems.length]);
   const testimonials = cms.filter((c) => c.section === 'testimonial');
 
   const schoolName = (sid: string) => schools.find((s) => String(s._id) === String(sid))?.name || 'Academic School';
@@ -916,10 +974,6 @@ export function PublicSite({
                       <input name="intakeTerm" defaultValue="Autumn 2026" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
                     </label>
                     <label className="block text-xs font-medium text-slate-700">
-                      Phone Number
-                      <input name="phone" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
-                    </label>
-                    <label className="block text-xs font-medium text-slate-700">
                       Date of Birth
                       <input name="dob" type="date" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
                     </label>
@@ -991,7 +1045,7 @@ export function PublicSite({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {researchItems.map((r) => (
                 <article key={r._id} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-                  {r.imageUrl && <img src={r.imageUrl} alt={r.title} referrerPolicy="no-referrer" className="h-52 w-full object-cover" />}
+                  {r.imageUrl && <img src={resolveAssetUrl(r.imageUrl)} alt={r.title} referrerPolicy="no-referrer" className="h-52 w-full object-cover" />}
                   <div className="p-6">
                     <div className="text-xs text-[#2447a8] font-semibold">{r.category}</div>
                     <h2 className="mt-1 text-2xl font-bold text-[#0b1f4b]">{r.title}</h2>
@@ -1014,7 +1068,7 @@ export function PublicSite({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {newsItems.map((n) => (
                 <article key={n._id} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-                  {n.imageUrl && <img src={n.imageUrl} alt={n.title} referrerPolicy="no-referrer" className="h-48 w-full object-cover" />}
+                  {n.imageUrl && <img src={resolveAssetUrl(n.imageUrl)} alt={n.title} referrerPolicy="no-referrer" className="h-48 w-full object-cover" />}
                   <div className="p-6">
                     <div className="text-xs text-slate-500">
                       {n.category || 'News'} · <span className="tabular-nums">{formatDate(n.date || n.createdAt)}</span>
@@ -1057,9 +1111,13 @@ export function PublicSite({
               <h1 className="text-4xl font-bold text-[#0b1f4b]">Contact GGI</h1>
               <p className="text-sm text-slate-600">Reach the Admissions Office, Academic Registry, or Student Support desk.</p>
               <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3 text-sm">
-                <div className="flex items-center gap-3"><Mail className="w-4 h-4 text-[#0b1f4b]" /> <span>{inst.contactEmail}</span></div>
-                <div className="flex items-center gap-3"><Phone className="w-4 h-4 text-[#0b1f4b]" /> <span>{inst.phone}</span></div>
-                <div className="flex items-center gap-3"><MapPin className="w-4 h-4 text-[#0b1f4b]" /> <span>{inst.address}</span></div>
+                <div className="flex items-center gap-3">
+                  <Mail className="w-4 h-4 text-[#0b1f4b] shrink-0" />
+                  <a href={`mailto:${officialEmail}`} className="text-[#2447a8] font-medium hover:underline break-all">
+                    {officialEmail}
+                  </a>
+                </div>
+                <div className="flex items-center gap-3"><MapPin className="w-4 h-4 text-[#0b1f4b] shrink-0" /> <span>{inst.address}</span></div>
               </div>
             </div>
             <form onSubmit={handleContact} className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
@@ -1161,6 +1219,35 @@ export function PublicSite({
             <p className="mt-4 text-sm text-slate-600 leading-relaxed">
               Access to the GGI Portal, online examinations, course materials, and official academic records is governed by institutional academic integrity policies. Unauthorised modification of academic records, misrepresentation of credentials, or sharing of examination materials is strictly prohibited and logged in the institutional audit trail.
             </p>
+            <p className="mt-4 text-sm text-slate-600">
+              For official enquiries regarding academic records or policies, contact{' '}
+              <a href={`mailto:${officialEmail}`} className="text-[#2447a8] font-medium hover:underline">
+                {officialEmail}
+              </a>
+              .
+            </p>
+          </section>
+        )}
+
+        {/* ==================== 404 NOT FOUND ==================== */}
+        {page === 'notfound' && (
+          <section className="max-w-2xl mx-auto px-4 sm:px-6 py-20 text-center space-y-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c9a227]">Error 404</p>
+            <h1 className="text-4xl font-bold text-[#0b1f4b]">Page Not Found</h1>
+            <p className="text-sm text-slate-600">
+              The page you requested does not exist or may have moved. Use the links below to continue exploring Global Graduate Institute.
+            </p>
+            <div className="flex flex-wrap justify-center gap-3 pt-2">
+              <button type="button" onClick={() => onNavigate('home')} className="px-5 py-2.5 rounded bg-[#0b1f4b] hover:bg-[#163475] text-white text-sm font-semibold">
+                Return Home
+              </button>
+              <button type="button" onClick={() => onNavigate('programmes')} className="px-5 py-2.5 rounded border border-slate-300 bg-white text-[#0b1f4b] text-sm font-semibold hover:border-[#0b1f4b]">
+                Browse Programmes
+              </button>
+              <button type="button" onClick={() => onNavigate('verify')} className="px-5 py-2.5 rounded border border-slate-300 bg-white text-[#0b1f4b] text-sm font-semibold hover:border-[#0b1f4b]">
+                Verify Document
+              </button>
+            </div>
           </section>
         )}
       </main>
@@ -1200,7 +1287,11 @@ export function PublicSite({
               <li><button type="button" onClick={() => onNavigate('privacy')} className="hover:text-white">Privacy Policy</button></li>
               <li><button type="button" onClick={() => onNavigate('terms')} className="hover:text-white">Terms &amp; Conditions</button></li>
             </ul>
-            <p className="mt-4 text-slate-400">{inst.contactEmail}</p>
+            <p className="mt-4">
+              <a href={`mailto:${officialEmail}`} className="text-slate-300 hover:text-white hover:underline break-all">
+                {officialEmail}
+              </a>
+            </p>
           </div>
         </div>
         <div className="border-t border-white/10 py-4 px-4 sm:px-6 text-center text-xs text-slate-400">

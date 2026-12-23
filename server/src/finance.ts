@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { Audit, Counter, Invoice, Payment, Role, Student } from './models.js';
 import { createNotification } from './notify.js';
+import { nextUniqueSequence } from './validation.js';
 
 const id = z.string().regex(/^[a-f0-9]{24}$/);
 const text = z.string().trim().min(2).max(200);
@@ -19,9 +20,12 @@ export function finance(app: Express, allow: (...r: Role[]) => RequestHandler) {
       details,
     });
 
+  const findMe = (res: any) =>
+    Student.findOne({ $or: [{ userId: res.locals.user.id }, { email: String(res.locals.user.email || '').toLowerCase() }] });
+
   // Student Finance
   app.get('/api/student/finance', allow('Student'), async (_req, res) => {
-    const stu: any = await Student.findOne({ email: res.locals.user.email });
+    const stu: any = await findMe(res);
     if (!stu) return void res.json({ invoices: [], payments: [], summary: { totalBilled: 0, totalPaid: 0, outstanding: 0 } });
     const [invoices, payments] = await Promise.all([
       Invoice.find({ studentId: stu._id }).sort({ createdAt: -1 }).lean(),
@@ -38,7 +42,7 @@ export function finance(app: Express, allow: (...r: Role[]) => RequestHandler) {
 
   // Student submits a payment transaction reference — NEVER marks invoice paid from client input; backend finance verification settles it
   app.post('/api/student/payments', allow('Student'), async (req, res) => {
-    const stu: any = await Student.findOne({ email: res.locals.user.email });
+    const stu: any = await findMe(res);
     if (!stu) return void res.status(404).json({ error: 'Student profile not found' });
     const b = z
       .object({
@@ -108,8 +112,9 @@ export function finance(app: Express, allow: (...r: Role[]) => RequestHandler) {
     const stu: any = await Student.findById(b.data.studentId);
     if (!stu) return void res.status(404).json({ error: 'Student not found' });
     const y = new Date().getFullYear();
-    const ctr = await Counter.findOneAndUpdate({ _id: `inv-${y}` }, { $inc: { value: 1 } }, { upsert: true, new: true });
-    const invoiceNumber = `INV-${y}-${String(ctr!.value).padStart(5, '0')}`;
+    const existingInvs: any[] = await Invoice.find({ invoiceNumber: new RegExp(`^INV-${y}-`) }).select('invoiceNumber').lean();
+    const seq = await nextUniqueSequence(`inv-${y}`, existingInvs.map((i) => i.invoiceNumber), new RegExp(`^INV-${y}-(\\d+)$`));
+    const invoiceNumber = `INV-${y}-${String(seq).padStart(5, '0')}`;
     const inv = await Invoice.create({ ...b.data, invoiceNumber, status: 'Unpaid', amountPaid: 0 });
     if (stu.userId) {
       await createNotification({

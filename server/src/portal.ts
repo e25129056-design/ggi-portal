@@ -16,7 +16,8 @@ export function buildSimpleStudentPassword(fullName: string, admissionYear: numb
 }
 
 export function portal(app: Express, allow: (...r: Role[]) => RequestHandler, sendPdf: RequestHandler) {
-  const me = (res: any) => Student.findOne({ email: res.locals.user.email });
+  const me = (res: any) =>
+    Student.findOne({ $or: [{ userId: res.locals.user.id }, { email: String(res.locals.user.email || '').toLowerCase() }] });
 
   // Registrar provisions simple initial password (firstname + admission year) and/or one-time link
   app.post('/api/students/:id/invite', allow('Super Administrator', 'Administrator', 'Academic Registrar', 'Registrar'), async (req, res) => {
@@ -110,8 +111,10 @@ export function portal(app: Express, allow: (...r: Role[]) => RequestHandler, se
 
   app.get('/api/my/credentials/:code/pdf', allow('Student'), async (req, res, next) => {
     const student: any = await me(res);
-    const own = student && (await Credential.exists({ code: String(req.params.code), student: student._id }));
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const own = student && (await Credential.exists({ code, student: student._id }));
     if (!own) return void res.status(404).json({ error: 'Document not found' });
+    req.params.code = code;
     sendPdf(req, res, next);
   });
 }

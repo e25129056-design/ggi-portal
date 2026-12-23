@@ -28,6 +28,7 @@ import {
 } from './models.js';
 import { gpa, grade, Scale } from './grading.js';
 import { createNotification } from './notify.js';
+import { optionalSafeUrlSchema, safeUrlSchema } from './validation.js';
 
 const id = z.string().regex(/^[a-f0-9]{24}$/);
 const text = z.string().trim().min(2).max(250);
@@ -47,7 +48,8 @@ export function lms(app: Express, allow: (...r: Role[]) => RequestHandler) {
       details,
     });
 
-  const getStudentForUser = async (user: any) => Student.findOne({ email: user.email });
+  const getStudentForUser = async (user: any) =>
+    Student.findOne({ $or: [{ userId: user.id }, { email: String(user.email || '').toLowerCase() }] });
 
   const assertLecturerCourse = async (user: any, courseId: string) => {
     const course: any = await Course.findById(courseId);
@@ -122,7 +124,7 @@ export function lms(app: Express, allow: (...r: Role[]) => RequestHandler) {
       .object({
         phone: z.string().trim().max(40).optional(),
         address: z.string().trim().max(300).optional(),
-        avatarUrl: z.string().trim().max(500).optional(),
+        avatarUrl: optionalSafeUrlSchema,
         emergencyContactName: z.string().trim().max(150).optional(),
         emergencyContactPhone: z.string().trim().max(40).optional(),
         emergencyContactRelation: z.string().trim().max(60).optional(),
@@ -279,6 +281,8 @@ export function lms(app: Express, allow: (...r: Role[]) => RequestHandler) {
     if (!stu || !id.safeParse(targetId).success) return void res.status(400).json({ error: 'Invalid lesson' });
     const lesson: any = await Lesson.findById(targetId);
     if (!lesson) return void res.status(404).json({ error: 'Lesson not found' });
+    const enrolled = await CourseRegistration.exists({ studentId: stu._id, courseId: lesson.courseId, status: 'Approved' });
+    if (!enrolled) return void res.status(403).json({ error: 'You are not enrolled in this course' });
     const list: string[] = Array.isArray(lesson.completedBy) ? [...lesson.completedBy] : [];
     const idx = list.indexOf(String(stu._id));
     if (idx === -1) list.push(String(stu._id));
@@ -292,7 +296,7 @@ export function lms(app: Express, allow: (...r: Role[]) => RequestHandler) {
     const stu: any = await getStudentForUser(res.locals.user);
     const targetId = String(req.params.id);
     if (!stu || !id.safeParse(targetId).success) return void res.status(400).json({ error: 'Invalid assignment' });
-    const b = z.object({ content: z.string().trim().min(5).max(10000), fileUrl: z.string().trim().max(500).optional() }).safeParse(req.body);
+    const b = z.object({ content: z.string().trim().min(5).max(10000), fileUrl: optionalSafeUrlSchema }).safeParse(req.body);
     if (!b.success) return void res.status(400).json({ error: 'Enter your submission text (5+ characters).' });
     const asg: any = await Assignment.findById(targetId);
     if (!asg) return void res.status(404).json({ error: 'Assignment not found' });
@@ -430,21 +434,33 @@ export function lms(app: Express, allow: (...r: Role[]) => RequestHandler) {
     });
   });
 
+  const sanitizeExamAnswers = (exam: any, rawAnswers: { questionId: string; answer: string }[]) => {
+    const validIds = new Set<string>((exam.questions || []).map((q: any) => String(q.id)));
+    const dedup = new Map<string, string>();
+    for (const a of rawAnswers || []) {
+      if (validIds.has(String(a.questionId))) {
+        dedup.set(String(a.questionId), String(a.answer ?? ''));
+      }
+    }
+    return [...dedup.entries()].map(([questionId, answer]) => ({ questionId, answer }));
+  };
+
   app.post('/api/student/exams/:id/save', allow('Student'), async (req, res) => {
     const stu: any = await getStudentForUser(res.locals.user);
     const targetId = String(req.params.id);
     if (!stu || !id.safeParse(targetId).success) return void res.status(400).json({ error: 'Invalid exam' });
-    const b = z.object({ answers: z.array(z.object({ questionId: z.string(), answer: z.string().max(10000) })) }).safeParse(req.body);
+    const b = z.object({ answers: z.array(z.object({ questionId: z.string().max(64), answer: z.string().max(10000) })).max(300) }).safeParse(req.body);
     if (!b.success) return void res.status(400).json({ error: 'Invalid answer payload' });
     const exam: any = await Exam.findById(targetId);
     const attempt: any = await ExamAttempt.findOne({ examId: targetId, studentId: stu._id });
     if (!exam || !attempt || attempt.status !== 'In Progress') return void res.status(400).json({ error: 'No active attempt' });
+    const cleanAnswers = sanitizeExamAnswers(exam, b.data.answers);
 
     if (Date.now() > Date.parse(attempt.expiresAt)) {
-      await finalizeAttempt(exam, attempt, b.data.answers, true);
+      await finalizeAttempt(exam, attempt, cleanAnswers, true);
       return void res.json({ autoSubmitted: true, status: attempt.status });
     }
-    attempt.set('answers', b.data.answers);
+    attempt.set('answers', cleanAnswers);
     await attempt.save();
     res.json({ saved: true, autoSubmitted: false });
   });
@@ -453,14 +469,15 @@ export function lms(app: Express, allow: (...r: Role[]) => RequestHandler) {
     const stu: any = await getStudentForUser(res.locals.user);
     const targetId = String(req.params.id);
     if (!stu || !id.safeParse(targetId).success) return void res.status(400).json({ error: 'Invalid exam' });
-    const b = z.object({ answers: z.array(z.object({ questionId: z.string(), answer: z.string().max(10000) })) }).safeParse(req.body);
+    const b = z.object({ answers: z.array(z.object({ questionId: z.string().max(64), answer: z.string().max(10000) })).max(300) }).safeParse(req.body);
     if (!b.success) return void res.status(400).json({ error: 'Invalid answer payload' });
     const exam: any = await Exam.findById(targetId);
     const attempt: any = await ExamAttempt.findOne({ examId: targetId, studentId: stu._id });
     if (!exam || !attempt || attempt.status !== 'In Progress') return void res.status(400).json({ error: 'No active attempt' });
+    const cleanAnswers = sanitizeExamAnswers(exam, b.data.answers);
 
     const expired = Date.now() > Date.parse(attempt.expiresAt);
-    await finalizeAttempt(exam, attempt, b.data.answers, expired);
+    await finalizeAttempt(exam, attempt, cleanAnswers, expired);
     await log(res, 'submit-exam', exam.id);
     res.json({ ok: true, status: attempt.status, autoSubmitted: expired });
   });
@@ -501,7 +518,7 @@ export function lms(app: Express, allow: (...r: Role[]) => RequestHandler) {
   app.post('/api/student/dissertation/document', allow('Student'), async (req, res) => {
     const stu: any = await getStudentForUser(res.locals.user);
     if (!stu) return void res.status(404).json({ error: 'Student not found' });
-    const b = z.object({ title: text, url: z.string().trim().min(1), isFinal: z.boolean().optional() }).safeParse(req.body);
+    const b = z.object({ title: text, url: safeUrlSchema.refine((v) => v.length > 0, { message: 'URL required' }), isFinal: z.boolean().optional() }).safeParse(req.body);
     if (!b.success) return void res.status(400).json({ error: 'Provide document title and uploaded file URL.' });
     const diss: any = await Dissertation.findOne({ studentId: stu._id });
     if (!diss) return void res.status(404).json({ error: 'Submit your dissertation topic first.' });
@@ -672,8 +689,8 @@ export function lms(app: Express, allow: (...r: Role[]) => RequestHandler) {
         title: text,
         type: z.enum(['Lecture Notes', 'PDF', 'Video', 'Resource']),
         description: longText.optional(),
-        fileUrl: z.string().trim().max(500).optional(),
-        externalUrl: z.string().trim().max(500).optional(),
+        fileUrl: optionalSafeUrlSchema,
+        externalUrl: optionalSafeUrlSchema,
       })
       .safeParse(req.body);
     if (!b.success) return void res.status(400).json({ error: 'Provide material title and type' });
@@ -704,7 +721,7 @@ export function lms(app: Express, allow: (...r: Role[]) => RequestHandler) {
         description: longText,
         dueDate: z.string().date(),
         maxMarks: z.coerce.number().positive().max(1000).default(100),
-        attachmentUrl: z.string().trim().max(500).optional(),
+        attachmentUrl: optionalSafeUrlSchema,
       })
       .safeParse(req.body);
     if (!b.success) return void res.status(400).json({ error: 'Check assignment title, description, and due date' });
@@ -854,8 +871,12 @@ export function lms(app: Express, allow: (...r: Role[]) => RequestHandler) {
     if (!attempt) return void res.status(404).json({ error: 'Attempt not found' });
     const course = await assertLecturerCourse(res.locals.user, String(attempt.courseId));
     if (course === 'FORBIDDEN') return void res.status(403).json({ error: 'Not authorised' });
-    const b = z.object({ theoryScore: z.coerce.number().min(0).max(1000), feedback: longText.optional() }).safeParse(req.body);
-    if (!b.success) return void res.status(400).json({ error: 'Invalid theory score' });
+    const exam: any = await Exam.findById(String(attempt.examId));
+    const maxTheoryMarks = (exam?.questions || [])
+      .filter((q: any) => q.type === 'theory')
+      .reduce((sum: number, q: any) => sum + Number(q.marks || 0), 0);
+    const b = z.object({ theoryScore: z.coerce.number().min(0).max(maxTheoryMarks || 1000), feedback: longText.optional() }).safeParse(req.body);
+    if (!b.success) return void res.status(400).json({ error: `Theory score must be between 0 and ${maxTheoryMarks || 1000}.` });
     const totalScore = Number(attempt.objectiveScore || 0) + b.data.theoryScore;
     const updated = await ExamAttempt.findByIdAndUpdate(
       attempt.id,

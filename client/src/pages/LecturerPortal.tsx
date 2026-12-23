@@ -16,7 +16,7 @@ import {
   UserCircle,
   Users,
 } from 'lucide-react';
-import { api, formatDate, uploadFile, User } from '../lib/api';
+import { api, downloadAuthenticatedPdf, formatDate, uploadFile, User } from '../lib/api';
 import { EmptyState, NavItem, PortalLayout, StatCard, StatusText } from '../components/Shell';
 
 const NAV_ITEMS: NavItem[] = [
@@ -363,7 +363,11 @@ export function LecturerPortal({
                     <div className="text-slate-500">{m.description}</div>
                   </div>
                   <div className="flex gap-3">
-                    {m.fileUrl && <a href={m.fileUrl} className="text-[#2447a8] hover:underline font-semibold">File</a>}
+                    {m.fileUrl && (m.fileUrl.startsWith('/api/') ? (
+                      <button type="button" onClick={() => downloadAuthenticatedPdf(m.fileUrl, m.title || 'material').catch((e) => setErr(e.message))} className="text-[#2447a8] hover:underline font-semibold">File</button>
+                    ) : (
+                      <a href={m.fileUrl} target="_blank" rel="noreferrer" className="text-[#2447a8] hover:underline font-semibold">File</a>
+                    ))}
                     <button type="button" onClick={() => runAction(() => api(`/lecturer/materials/${m._id}`, undefined, 'DELETE'), 'Material removed.')} className="text-red-700 hover:underline">Delete</button>
                   </div>
                 </div>
@@ -475,7 +479,11 @@ export function LecturerPortal({
                         <StatusText status={s.status} />
                       </div>
                       <p className="text-slate-700 bg-slate-50 p-2 rounded">{s.content}</p>
-                      {s.fileUrl && <a href={s.fileUrl} className="text-[#2447a8] hover:underline font-semibold block">Download Attached Submission</a>}
+                      {s.fileUrl && (s.fileUrl.startsWith('/api/') ? (
+                        <button type="button" onClick={() => downloadAuthenticatedPdf(s.fileUrl, `submission-${s.studentCode || 'file'}`).catch((e) => setErr(e.message))} className="text-[#2447a8] hover:underline font-semibold block">Download Attached Submission</button>
+                      ) : (
+                        <a href={s.fileUrl} target="_blank" rel="noreferrer" className="text-[#2447a8] hover:underline font-semibold block">Download Attached Submission</a>
+                      ))}
                       <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1">
                         <input name="marks" type="number" min="0" defaultValue={s.marks ?? ''} required placeholder="Marks" className="rounded border border-slate-300 px-2.5 py-1.5" />
                         <input name="feedback" defaultValue={s.feedback ?? ''} placeholder="Feedback to student" className="sm:col-span-2 rounded border border-slate-300 px-2.5 py-1.5" />
@@ -802,11 +810,17 @@ export function LecturerPortal({
                 <p className="text-slate-700">{d.proposalSummary}</p>
                 {(d.documents || []).length > 0 && (
                   <div className="flex flex-wrap gap-3">
-                    {d.documents.map((doc: any, idx: number) => (
-                      <a key={idx} href={doc.url} className="text-[#2447a8] hover:underline font-semibold">
-                        Download: {doc.title}
-                      </a>
-                    ))}
+                    {d.documents.map((doc: any, idx: number) =>
+                      doc.url?.startsWith('/api/') ? (
+                        <button key={idx} type="button" onClick={() => downloadAuthenticatedPdf(doc.url, doc.title || 'dissertation-document').catch((e) => setErr(e.message))} className="text-[#2447a8] hover:underline font-semibold">
+                          Download: {doc.title}
+                        </button>
+                      ) : (
+                        <a key={idx} href={doc.url} target="_blank" rel="noreferrer" className="text-[#2447a8] hover:underline font-semibold">
+                          Download: {doc.title}
+                        </a>
+                      )
+                    )}
                   </div>
                 )}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100">

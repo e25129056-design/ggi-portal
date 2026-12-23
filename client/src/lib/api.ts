@@ -96,6 +96,28 @@ export function getAuthHeaders(): Record<string, string> {
   return memoryToken ? { Authorization: `Bearer ${memoryToken}` } : {};
 }
 
+function resolveApiOrigin(): string {
+  const raw = String(import.meta.env.VITE_API_URL || '').trim();
+  if (!raw) return '';
+  return raw.replace(/\/+$/, '').replace(/\/api$/i, '');
+}
+
+export const API_ORIGIN = resolveApiOrigin();
+
+/** Resolve an API endpoint path (with or without leading /api) against VITE_API_URL. */
+export function apiUrl(path: string): string {
+  const clean = path.startsWith('/api/') || path === '/api' ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
+  return `${API_ORIGIN}${clean}`;
+}
+
+/** Resolve an uploaded/backend asset URL against VITE_API_URL while leaving static /assets/ and external URLs intact. */
+export function resolveAssetUrl(url?: string): string {
+  if (!url) return '';
+  const trimmed = String(url).trim();
+  if (trimmed.startsWith('/api/')) return `${API_ORIGIN}${trimmed}`;
+  return trimmed;
+}
+
 export async function api<T = any>(url: string, body?: unknown, method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'): Promise<T> {
   const m = method || (body === undefined ? 'GET' : 'POST');
   const headers: Record<string, string> = {};
@@ -106,7 +128,7 @@ export async function api<T = any>(url: string, body?: unknown, method?: 'GET' |
   if (memoryToken) {
     headers['Authorization'] = `Bearer ${memoryToken}`;
   }
-  const r = await fetch('/api' + url, {
+  const r = await fetch(apiUrl(url), {
     method: m,
     credentials: 'include',
     headers,
@@ -122,7 +144,7 @@ export async function uploadFile(file: File): Promise<{ url: string; originalNam
   fd.append('file', file);
   const headers: Record<string, string> = { 'x-ggi': '1' };
   if (memoryToken) headers['Authorization'] = `Bearer ${memoryToken}`;
-  const r = await fetch('/api/upload', {
+  const r = await fetch(apiUrl('/upload'), {
     method: 'POST',
     credentials: 'include',
     headers,
@@ -138,7 +160,7 @@ export async function downloadAuthenticatedPdf(url: string, filename: string) {
   if (memoryToken) {
     headers['Authorization'] = `Bearer ${memoryToken}`;
   }
-  const target = url.startsWith('/api') ? url : '/api' + url;
+  const target = /^https?:\/\//i.test(url) ? url : apiUrl(url);
   const r = await fetch(target, {
     method: 'GET',
     credentials: 'include',
@@ -146,7 +168,7 @@ export async function downloadAuthenticatedPdf(url: string, filename: string) {
   });
   if (!r.ok) {
     const data = await r.json().catch(() => ({}));
-    throw new Error(data.error || 'Unable to download PDF document.');
+    throw new Error(data.error || 'Unable to download document.');
   }
   const blob = await r.blob();
   const objectUrl = URL.createObjectURL(blob);

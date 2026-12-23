@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import { rateLimit } from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
@@ -16,14 +17,90 @@ import { lms } from './lms.js';
 import { finance } from './finance.js';
 import { adminCms } from './admin_cms.js';
 import { uploads } from './uploads.js';
+import { getSiteUrl } from './awards.js';
+import { optionalSafeUrlSchema } from './validation.js';
 
 export const app = express();
 app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false, xFrameOptions: false }), express.json({ limit: '100kb' }), cookieParser());
 
+// Baseline security headers compatible with embedded preview iframes
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  next();
+});
+
+// Prevent search engines from indexing APIs, auth flows, and private portal/verification records
+app.use((req, res, next) => {
+  if (/^\/(api|login|set-password|verify)(\/|$)/.test(req.path)) {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  }
+  next();
+});
+
+// Strict allowlist CORS for split Cloudflare Pages frontend + Render backend deployments
+function normalizeOrigin(raw: string | undefined): string {
+  const s = String(raw || '').trim().replace(/\/+$/, '');
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    return u.origin;
+  } catch {
+    return '';
+  }
+}
+
+export function getAllowedCorsOrigins(): Set<string> {
+  const origins = new Set<string>();
+  const addCsv = (val: string | undefined) => {
+    for (const part of String(val || '').split(',')) {
+      const n = normalizeOrigin(part);
+      if (n) origins.add(n);
+    }
+  };
+  addCsv(process.env.CORS_ORIGINS);
+  addCsv(process.env.FRONTEND_URL);
+  addCsv(process.env.SITE_URL);
+  if (process.env.NODE_ENV !== 'production') {
+    origins.add('http://localhost:3000');
+    origins.add('http://localhost:5173');
+    origins.add('http://127.0.0.1:3000');
+    origins.add('http://127.0.0.1:5173');
+  }
+  return origins;
+}
+
+app.use('/api', (req, res, next) => {
+  const reqOrigin = normalizeOrigin(req.get('origin'));
+  if (reqOrigin) {
+    const allowed = getAllowedCorsOrigins();
+    const sameHostOrigin = `${req.get('x-forwarded-proto') || req.protocol}://${req.get('x-forwarded-host') || req.get('host')}`;
+    if (allowed.has(reqOrigin) || reqOrigin === normalizeOrigin(sameHostOrigin)) {
+      res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-ggi');
+      res.setHeader('Access-Control-Expose-Headers', 'X-Total-Count, Content-Disposition');
+      res.setHeader('Access-Control-Max-Age', '600');
+    } else if (req.method === 'OPTIONS') {
+      return void res.status(403).json({ error: 'Origin not allowed' });
+    }
+  }
+  if (req.method === 'OPTIONS') {
+    return void res.status(204).end();
+  }
+  next();
+});
+
 // CSRF defence: state-changing requests need a header other sites cannot send
 app.use('/api', (req, res, next) => {
-  if (req.method !== 'GET' && req.get('x-ggi') !== '1') return void res.status(403).json({ error: 'Request blocked' });
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && req.get('x-ggi') !== '1') {
+    return void res.status(403).json({ error: 'Request blocked' });
+  }
   next();
 });
 
@@ -132,7 +209,7 @@ app.patch('/api/me/profile', allow(), async (req, res) => {
       name: z.string().trim().min(2).max(150).optional(),
       phone: z.string().trim().max(40).optional(),
       bio: z.string().trim().max(2000).optional(),
-      avatarUrl: z.string().trim().max(500).optional(),
+      avatarUrl: optionalSafeUrlSchema,
       department: z.string().trim().max(150).optional(),
       qualifications: z.string().trim().max(300).optional(),
       officeHours: z.string().trim().max(200).optional(),
@@ -258,6 +335,82 @@ app.use('/api', (err: any, _req: Request, res: Response, _next: NextFunction) =>
   res.status(duplicate ? 409 : 500).json({ error: duplicate ? 'That record already exists' : 'Something went wrong' });
 });
 
+// SEO: Dynamic robots.txt and sitemap.xml reflecting the active public origin
+const PUBLIC_SITEMAP_PATHS = [
+  { path: '/', priority: '1.0', changefreq: 'weekly' },
+  { path: '/about', priority: '0.8', changefreq: 'monthly' },
+  { path: '/programmes', priority: '0.9', changefreq: 'weekly' },
+  { path: '/admissions', priority: '0.9', changefreq: 'weekly' },
+  { path: '/research', priority: '0.7', changefreq: 'monthly' },
+  { path: '/news', priority: '0.8', changefreq: 'weekly' },
+  { path: '/contact', priority: '0.7', changefreq: 'monthly' },
+  { path: '/privacy', priority: '0.3', changefreq: 'yearly' },
+  { path: '/terms', priority: '0.3', changefreq: 'yearly' },
+];
+
+const KNOWN_SPA_PATHS = new Set([
+  '/',
+  '/about',
+  '/programmes',
+  '/admissions',
+  '/apply',
+  '/research',
+  '/news',
+  '/contact',
+  '/privacy',
+  '/terms',
+  '/verify',
+  '/login',
+  '/set-password',
+]);
+
+app.get('/robots.txt', (req, res) => {
+  const origin = getSiteUrl(req).replace(/\/+$/, '');
+  const lines = [
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /api/',
+    'Disallow: /login',
+    'Disallow: /set-password',
+    'Disallow: /verify/',
+    'Disallow: /admin',
+    'Disallow: /portal',
+    'Disallow: /student',
+    'Disallow: /lecturer',
+    `Sitemap: ${origin}/sitemap.xml`,
+    '',
+  ];
+  res.type('text/plain').send(lines.join('\n'));
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  const origin = getSiteUrl(req).replace(/\/+$/, '');
+  const lastmod = new Date().toISOString().slice(0, 10);
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const urls = PUBLIC_SITEMAP_PATHS.map(
+    (entry) =>
+      `  <url>\n    <loc>${esc(origin + entry.path)}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>`
+  ).join('\n');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+  res.type('application/xml').send(xml);
+});
+
 const web = path.resolve(import.meta.dirname, '../../client/dist');
-app.use(express.static(web));
-app.get(/^(?!\/api).*/, (_req, res) => res.sendFile(path.join(web, 'index.html')));
+const webIndex = path.join(web, 'index.html');
+if (fs.existsSync(webIndex)) {
+  app.use(express.static(web));
+  app.get(/^(?!\/api).*/, (req, res) => {
+    const reqPath = req.path === '/' ? '/' : req.path.replace(/\/+$/, '');
+    const isVerifyRoute = /^\/verify\/[A-Za-z0-9-]+$/.test(reqPath);
+    const status = KNOWN_SPA_PATHS.has(reqPath) || isVerifyRoute ? 200 : 404;
+    res.status(status).sendFile(webIndex);
+  });
+} else {
+  // Backend-only deployment mode (e.g., Render Web Service paired with Cloudflare Pages frontend)
+  app.get('/', (_req, res) => {
+    res.json({ status: 'ok', service: 'ggi-api', health: '/api/health' });
+  });
+  app.use((req, res) => {
+    res.status(404).json({ error: `Not found: ${req.path}` });
+  });
+}

@@ -70,7 +70,11 @@ export async function ensureSeedData(force = false) {
   }
 
   // Default institutional settings (configurable via Admin Settings & CMS)
-  if (!(await Setting.findById('institutional'))) {
+  const OFFICIAL_EMAIL = 'globalgraduationinstitute@gmail.com';
+  const LEGACY_PLACEHOLDER_EMAILS = new Set(['admissions@ggi.edu.example', 'registry@ggi.edu.example']);
+  const LEGACY_PLACEHOLDER_PHONE = '+44 (0) 20 7946 0192';
+  const existingInst: any = await Setting.findById('institutional');
+  if (!existingInst) {
     await Setting.findByIdAndUpdate(
       'institutional',
       {
@@ -78,9 +82,9 @@ export async function ensureSeedData(force = false) {
           name: 'Global Graduate Institute',
           shortName: 'GGI',
           motto: 'Knowledge, Leadership and Excellence',
-          contactEmail: 'admissions@ggi.edu.example',
-          supportEmail: 'registry@ggi.edu.example',
-          phone: '+44 (0) 20 7946 0192',
+          contactEmail: OFFICIAL_EMAIL,
+          supportEmail: OFFICIAL_EMAIL,
+          phone: '',
           address: 'Academic Senate House, Global Online Campus',
           applicationFee: 75,
           currency: 'USD',
@@ -90,6 +94,24 @@ export async function ensureSeedData(force = false) {
       },
       { upsert: true, new: true }
     );
+  } else if (existingInst.institutional) {
+    const inst = { ...existingInst.institutional };
+    let changed = false;
+    if (!inst.contactEmail || LEGACY_PLACEHOLDER_EMAILS.has(String(inst.contactEmail).toLowerCase())) {
+      inst.contactEmail = OFFICIAL_EMAIL;
+      changed = true;
+    }
+    if (!inst.supportEmail || LEGACY_PLACEHOLDER_EMAILS.has(String(inst.supportEmail).toLowerCase())) {
+      inst.supportEmail = OFFICIAL_EMAIL;
+      changed = true;
+    }
+    if (String(inst.phone || '').trim() === LEGACY_PLACEHOLDER_PHONE) {
+      inst.phone = '';
+      changed = true;
+    }
+    if (changed) {
+      await Setting.findByIdAndUpdate('institutional', { institutional: inst }, { new: true });
+    }
   }
 
   // Default academic year & semester config (safe to call repeatedly without duplicates)

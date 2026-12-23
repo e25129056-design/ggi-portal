@@ -219,10 +219,6 @@ export function AuthPage({
                     <input name="email" type="email" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
                   </label>
                   <label className="block text-sm font-medium text-slate-700">
-                    Phone Number
-                    <input name="phone" className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
-                  </label>
-                  <label className="block text-sm font-medium text-slate-700">
                     Password (12+ characters)
                     <input name="password" type="password" required minLength={12} maxLength={72} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
                   </label>

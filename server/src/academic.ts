@@ -27,6 +27,7 @@ import { gpa, gradeFromEntry, GpaRules, Scale } from './grading.js';
 import { createNotification } from './notify.js';
 import { getSiteUrl } from './awards.js';
 import { buildSimpleStudentPassword } from './portal.js';
+import { nextUniqueSequence, optionalSafeUrlSchema } from './validation.js';
 
 const id = z.string().regex(/^[a-f0-9]{24}$/);
 const text = z.string().trim().min(2).max(200);
@@ -409,8 +410,14 @@ export function academic(app: Express, allow: (...r: Role[]) => RequestHandler) 
       .slice(0, 60)
       .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const page = Math.max(1, Math.floor(Number(req.query.page)) || 1);
+    const limit = Math.min(200, Math.max(1, Math.floor(Number(req.query.limit)) || 20));
     const filter = q ? { $or: [{ name: new RegExp(q, 'i') }, { studentId: new RegExp(q, 'i') }, { email: new RegExp(q, 'i') }] } : {};
-    res.json(await Student.find(filter).sort('name').skip((page - 1) * 20).limit(20));
+    const [items, total] = await Promise.all([
+      Student.find(filter).sort('name').skip((page - 1) * limit).limit(limit),
+      Student.countDocuments(filter),
+    ]);
+    res.setHeader('X-Total-Count', String(total));
+    res.json(items);
   });
   app.post('/api/students', registry, async (req, res) => {
     const b = studentBody.safeParse(req.body);
@@ -425,7 +432,9 @@ export function academic(app: Express, allow: (...r: Role[]) => RequestHandler) 
     }
 
     const y = b.data.admissionYear;
-    const c = await Counter.findOneAndUpdate({ _id: `student-${y}` }, { $inc: { value: 1 } }, { upsert: true, new: true });
+    const existingYearStudents: any[] = await Student.find({ studentId: new RegExp(`^GGI-${y}-`) }).select('studentId').lean();
+    const seq = await nextUniqueSequence(`student-${y}`, existingYearStudents.map((st) => st.studentId), new RegExp(`^GGI-${y}-(\\d+)$`));
+    const c = { value: seq };
 
     const simplePassword = buildSimpleStudentPassword(b.data.name, y);
     const token = randomBytes(32).toString('hex');
@@ -494,7 +503,7 @@ export function academic(app: Express, allow: (...r: Role[]) => RequestHandler) 
       programme: id.optional(),
       admissionYear: year.optional(),
       expectedYear: year.optional(),
-      avatarUrl: z.string().trim().max(500).optional(),
+      avatarUrl: optionalSafeUrlSchema,
     }).safeParse(req.body);
     if (!b.success) return void bad(res);
 

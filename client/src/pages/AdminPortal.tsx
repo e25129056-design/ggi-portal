@@ -121,6 +121,8 @@ export function AdminPortal({
   const [lecturers, setLecturers] = useState<any[]>([]);
   const [applications, setApplications] = useState<any[]>([]);
   const [students, setStudents] = useState<any[]>([]);
+  const [allStudents, setAllStudents] = useState<any[]>([]);
+  const [stuTotal, setStuTotal] = useState(0);
   const [stuQuery, setStuQuery] = useState('');
   const [stuPage, setStuPage] = useState(1);
   const [selectedStudent, setSelectedStudent] = useState<any>(null);
@@ -208,7 +210,10 @@ export function AdminPortal({
         api('/admin/dashboard').catch(() => null),
         api<any[]>('/schools').catch(() => []),
         api<any[]>('/programmes').catch(() => []),
-        api<any[]>(`/students?page=${stuPage}&q=${encodeURIComponent(stuQuery)}`).catch(() => []),
+        api<any[]>(`/students?page=${stuPage}&limit=50&q=${encodeURIComponent(stuQuery)}`).catch((e) => {
+          setErr((prev) => prev || `Could not load students: ${(e as Error).message}`);
+          return null;
+        }),
         api<AcademicYearRecord[]>('/academic-years').catch(() => []),
         api<any[]>('/semester-configs').catch(() => []),
         api<any[]>('/courses').catch(() => []),
@@ -225,7 +230,14 @@ export function AdminPortal({
       setDash(d);
       setSchools(sc);
       setProgrammes(pr);
-      setStudents(st);
+      if (st !== null) setStudents(st);
+      // Load full directory (up to 200) so dropdowns never lose students past page 1
+      api<any[]>('/students?limit=200')
+        .then((full) => {
+          setAllStudents(full);
+          setStuTotal(Math.max(full.length, d?.totalStudents ?? full.length));
+        })
+        .catch(() => {});
       setAcademicYears(ay);
       setSemesterConfigs(scfg);
       setCourses(crs);
@@ -266,10 +278,13 @@ export function AdminPortal({
       if (isRegistry) {
         const [prs, creds] = await Promise.all([
           api<any[]>('/profile-requests').catch(() => []),
-          api<any[]>('/credentials').catch(() => []),
+          api<any[]>('/credentials').catch((e) => {
+            setErr((prev) => prev || `Could not load issued credentials: ${(e as Error).message}`);
+            return null;
+          }),
         ]);
         setProfileRequests(prs);
-        setCredentials(creds);
+        if (creds !== null) setCredentials(creds);
       }
       if (isFinance) {
         const [invs, pays, frep] = await Promise.all([
@@ -659,7 +674,7 @@ export function AdminPortal({
 
           <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-xl font-bold text-[#0b1f4b]">Student Directory</h2>
+              <h2 className="text-xl font-bold text-[#0b1f4b]">Student Directory ({stuTotal || students.length})</h2>
               <input value={stuQuery} onChange={(e) => { setStuQuery(e.target.value); setStuPage(1); }} placeholder="Search name, email, or GGI ID..." className="rounded border border-slate-300 px-3 py-1.5 text-sm w-64" />
             </div>
             <table className="w-full text-sm">
@@ -701,9 +716,12 @@ export function AdminPortal({
                 ))}
               </tbody>
             </table>
-            <div className="flex gap-2">
-              <button type="button" disabled={stuPage === 1} onClick={() => setStuPage((p) => p - 1)} className="px-3 py-1 rounded border border-slate-300 text-xs disabled:opacity-50">Previous</button>
-              <button type="button" disabled={students.length < 20} onClick={() => setStuPage((p) => p + 1)} className="px-3 py-1 rounded border border-slate-300 text-xs disabled:opacity-50">Next</button>
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+              <span>Showing page {stuPage} ({students.length} of {stuTotal || students.length})</span>
+              <div className="flex gap-2">
+                <button type="button" disabled={stuPage === 1} onClick={() => setStuPage((p) => p - 1)} className="px-3 py-1 rounded border border-slate-300 text-xs disabled:opacity-50">Previous</button>
+                <button type="button" disabled={students.length < 50} onClick={() => setStuPage((p) => p + 1)} className="px-3 py-1 rounded border border-slate-300 text-xs disabled:opacity-50">Next</button>
+              </div>
             </div>
           </div>
 
@@ -1334,13 +1352,13 @@ export function AdminPortal({
             <select
               value={selectedStudent?._id || ''}
               onChange={(e) => {
-                const st = students.find((x) => x._id === e.target.value);
+                const st = (allStudents.length ? allStudents : students).find((x) => x._id === e.target.value);
                 if (st) openStudentRecord(st);
               }}
               className="rounded border border-slate-300 px-3 py-2 text-sm min-w-[260px]"
             >
               <option value="">Choose Student…</option>
-              {students.map((s) => (
+              {(allStudents.length ? allStudents : students).map((s) => (
                 <option key={s._id} value={s._id}>
                   {s.studentId} — {s.name} ({s.status})
                 </option>
@@ -1935,13 +1953,13 @@ export function AdminPortal({
           <select
             value={selectedStudent?._id || ''}
             onChange={(e) => {
-              const st = students.find((x) => x._id === e.target.value);
+              const st = (allStudents.length ? allStudents : students).find((x) => x._id === e.target.value);
               if (st) openStudentRecord(st);
             }}
             className="rounded border border-slate-300 px-3 py-2 text-sm"
           >
             <option value="">Select Student Candidate…</option>
-            {students.map((s) => <option key={s._id} value={s._id}>{s.studentId} — {s.name} ({s.status})</option>)}
+            {(allStudents.length ? allStudents : students).map((s) => <option key={s._id} value={s._id}>{s.studentId} — {s.name} ({s.status})</option>)}
           </select>
           {selectedStudent && gradCheck && (
             <div className="border border-slate-200 rounded-lg p-5 bg-[#fbf8ef] space-y-3 text-sm">
@@ -1995,7 +2013,7 @@ export function AdminPortal({
             <label className="flex-1 min-w-[220px] font-medium text-slate-700">
               Student
               <select name="studentId" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm">
-                {students.map((s) => <option key={s._id} value={s._id}>{s.studentId} — {s.name}</option>)}
+                {(allStudents.length ? allStudents : students).map((s) => <option key={s._id} value={s._id}>{s.studentId} — {s.name}</option>)}
               </select>
             </label>
             <label className="w-44 font-medium text-slate-700">
@@ -2075,7 +2093,7 @@ export function AdminPortal({
 
       {/* 20 & 21. FINANCE */}
       {(tab === 'finance' || tab === 'finreports') && (
-        <FinanceViews mode={tab} invoices={invoices} payments={payments} students={students} finReport={finReport} runAction={runAction} />
+        <FinanceViews mode={tab} invoices={invoices} payments={payments} students={allStudents.length ? allStudents : students} finReport={finReport} runAction={runAction} />
       )}
 
       {/* 22-27. CMS, NOTIFICATIONS, REPORTS, SECURITY, SETTINGS, AUDIT */}

@@ -1045,4 +1045,442 @@ test('Mongoose AcademicYear.events and Exam.questions schemas validate structure
   });
 });
 
+test('persistence integrity: 25+ students stay visible with unique IDs, counter floor recovery, no duplicate transcript request issuance, and case-insensitive revoke', async () => {
+  resetMemoryStore();
+  await ensureSeedData(true);
+
+  const { Counter, User } = await import('./models.js');
+  const bcrypt = (await import('bcryptjs')).default;
+  await User.create({
+    name: 'Registry Lead',
+    email: 'registry.lead@ggi.edu',
+    role: 'Super Administrator',
+    passwordHash: await bcrypt.hash('AdminPassword!123', 10),
+    active: true,
+  });
+  const adminRes = await request(app)
+    .post('/api/login')
+    .set('x-ggi', '1')
+    .set('X-Forwarded-For', '10.0.14.1')
+    .send({ email: 'registry.lead@ggi.edu', password: 'AdminPassword!123' })
+    .expect(200);
+  const adminToken = adminRes.body.token;
+
+  const progs = await request(app).get('/api/programmes').set('Authorization', `Bearer ${adminToken}`).expect(200);
+  const progId = progs.body[0]._id;
+  // Create 22 students — exceeds legacy 20-item page size
+  const createdIds = new Set<string>();
+  const stuRecords: any[] = [];
+  for (let i = 1; i <= 22; i++) {
+    const r = await request(app)
+      .post('/api/students')
+      .set('x-ggi', '1')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: `Scholar ${String(i).padStart(2, '0')} Alpha`,
+        email: `scholar.${i}@example.org`,
+        dob: '1997-04-12',
+        nationality: 'International',
+        programme: progId,
+        admissionYear: 2026,
+        expectedYear: 2028,
+      })
+      .expect(201);
+    assert.equal(createdIds.has(r.body.studentId), false, 'Student ID must be unique');
+    createdIds.add(r.body.studentId);
+    stuRecords.push(r.body);
+  }
+
+  // Artificially rewind counter behind max existing sequence — next student must still receive unique sequential ID
+  await Counter.findOneAndUpdate({ _id: 'student-2026' }, { $set: { value: 1 } }, { upsert: true });
+  const r23 = await request(app)
+    .post('/api/students')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({
+      name: 'Zara Lastname',
+      email: 'zara.23@example.org',
+      dob: '1996-08-20',
+      nationality: 'International',
+      programme: progId,
+      admissionYear: 2026,
+      expectedYear: 2028,
+    })
+    .expect(201);
+  assert.equal(createdIds.has(r23.body.studentId), false);
+  assert.equal(r23.body.studentId, 'GGI-2026-00023');
+
+  // Verify X-Total-Count and limit=200 returns all 23 students including Zara (who would be hidden past page 1 of 20!)
+  const allRes = await request(app).get('/api/students?limit=200').set('Authorization', `Bearer ${adminToken}`).expect(200);
+  assert.equal(allRes.headers['x-total-count'], '23');
+  assert.equal(allRes.body.length, 23);
+  assert.ok(allRes.body.some((s: any) => s.email === 'zara.23@example.org'));
+
+  // Enter required historical semesters & approve for Zara, then issue Transcript + Certificate & verify nothing disappears
+  const prog0 = progs.body[0];
+  const reqSemCount = Math.max(1, Number(prog0.semesters || 1));
+  const reqCredits = Math.max(1, Number(prog0.credits || 60));
+  const creditsPerSem = Math.ceil(reqCredits / reqSemCount);
+  for (let semNum = 1; semNum <= reqSemCount; semNum++) {
+    await request(app)
+      .post(`/api/students/${r23.body._id}/semesters`)
+      .set('x-ggi', '1')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        number: semNum,
+        academicYear: '2025/2026',
+        startDate: '2025-09-01',
+        endDate: '2025-12-20',
+        institution: 'Global Graduate Institute',
+        isHistorical: true,
+        action: 'approve',
+        modules: [{ code: `MBA70${semNum}`, title: `Strategic Governance ${semNum}`, credits: creditsPerSem, final: 84 }],
+      })
+      .expect(200);
+  }
+
+  const tr = await request(app)
+    .post(`/api/students/${r23.body._id}/credentials`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ type: 'Transcript' })
+    .expect(201);
+
+  await request(app)
+    .post(`/api/students/${r23.body._id}/graduate`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ confirmed: 'yes' })
+    .expect(200);
+
+  const cert = await request(app)
+    .post(`/api/students/${r23.body._id}/credentials`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ type: 'Certificate' })
+    .expect(201);
+
+  // Students & both credentials remain persisted
+  const afterAll = await request(app).get('/api/students?limit=200').set('Authorization', `Bearer ${adminToken}`).expect(200);
+  assert.equal(afterAll.body.length, 23);
+  const creds = await request(app).get('/api/credentials').set('Authorization', `Bearer ${adminToken}`).expect(200);
+  assert.ok(creds.body.some((c: any) => c.code === tr.body.code));
+  assert.ok(creds.body.some((c: any) => c.code === cert.body.code));
+
+  // Double-issuing a TranscriptRequest returns 409 conflict instead of creating duplicates
+  const stuLogin = await request(app)
+    .post('/api/login')
+    .set('x-ggi', '1')
+    .send({ email: 'zara.23@example.org', password: r23.body.portalCredentials.initialPassword })
+    .expect(200);
+  const trReq = await request(app)
+    .post('/api/student/transcript-requests')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${stuLogin.body.token}`)
+    .send({ purpose: 'Employer verification', deliveryType: 'Digital PDF' })
+    .expect(201);
+  await request(app)
+    .post(`/api/transcript-requests/${trReq.body._id}/issue`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({})
+    .expect(200);
+  await request(app)
+    .post(`/api/transcript-requests/${trReq.body._id}/issue`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({})
+    .expect(409);
+
+  // Lowercase revocation code succeeds and marks document REVOKED
+  await request(app)
+    .post(`/api/credentials/${String(cert.body.code).toLowerCase()}/revoke`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ reason: 'Audit test revoke' })
+    .expect(200);
+  const checkRevoked = await request(app).get(`/api/verify/${cert.body.code}`).expect(200);
+  assert.equal(checkRevoked.body.status, 'REVOKED');
+});
+
+test('security hardening: blocks CSRF, CMS mass assignment, javascript URLs, unenrolled lesson completion, spoofed uploads, cross-student upload access, and NoSQL query operators', async () => {
+  resetMemoryStore();
+  await ensureSeedData(true);
+
+  const { User } = await import('./models.js');
+  const bcrypt = (await import('bcryptjs')).default;
+  await User.create({
+    name: 'Sec Admin',
+    email: 'secadmin@ggi.edu',
+    role: 'Super Administrator',
+    passwordHash: await bcrypt.hash('AdminPassword!123', 10),
+    active: true,
+  });
+  const adminRes = await request(app)
+    .post('/api/login')
+    .set('x-ggi', '1')
+    .set('X-Forwarded-For', '10.0.15.1')
+    .send({ email: 'secadmin@ggi.edu', password: 'AdminPassword!123' })
+    .expect(200);
+  const adminToken = adminRes.body.token;
+
+  // Missing CSRF header blocked on state-changing call
+  await request(app).post('/api/schools').set('Authorization', `Bearer ${adminToken}`).send({ name: 'No CSRF' }).expect(403);
+
+  // NoSQL operator query injection rejected
+  await request(app).get('/api/admissions?status[$ne]=Approved').set('Authorization', `Bearer ${adminToken}`).expect(400);
+
+  // CMS mass assignment & unsafe javascript: URL blocked
+  const cmsList = await request(app).get('/api/cms').set('Authorization', `Bearer ${adminToken}`).expect(200);
+  const cmsId = cmsList.body[0]._id;
+  await request(app)
+    .patch(`/api/cms/${cmsId}`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ imageUrl: 'javascript:alert(1)' })
+    .expect(400);
+  await request(app)
+    .patch(`/api/cms/${cmsId}`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ title: 'Safe Updated Title', _id: 'deadbeefdeadbeefdeadbeef', __v: 99 })
+    .expect(200);
+  const cmsAfter = await request(app).get('/api/cms').set('Authorization', `Bearer ${adminToken}`).expect(200);
+  assert.equal(cmsAfter.body.find((c: any) => c._id === cmsId)?.title, 'Safe Updated Title');
+
+  // Create student A and student B + course lesson
+  const progs = await request(app).get('/api/programmes').set('Authorization', `Bearer ${adminToken}`).expect(200);
+  const courses = await request(app).get('/api/courses').set('Authorization', `Bearer ${adminToken}`).expect(200);
+  const courseId = courses.body[0]._id;
+
+  const lesson = await request(app)
+    .post(`/api/lecturer/courses/${courseId}/lessons`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ weekNumber: 1, title: 'Intro Lesson', content: 'Course governance content.' })
+    .expect(201);
+
+  const sA = await request(app)
+    .post('/api/students')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({
+      name: 'Alice One',
+      email: 'alice.sec@example.org',
+      dob: '1998-01-01',
+      nationality: 'Global',
+      programme: progs.body[0]._id,
+      admissionYear: 2026,
+      expectedYear: 2028,
+    })
+    .expect(201);
+  const sB = await request(app)
+    .post('/api/students')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({
+      name: 'Bob Two',
+      email: 'bob.sec@example.org',
+      dob: '1998-02-02',
+      nationality: 'Global',
+      programme: progs.body[0]._id,
+      admissionYear: 2026,
+      expectedYear: 2028,
+    })
+    .expect(201);
+
+  const tokA = (
+    await request(app).post('/api/login').set('x-ggi', '1').send({ email: 'alice.sec@example.org', password: sA.body.portalCredentials.initialPassword }).expect(200)
+  ).body.token;
+  const tokB = (
+    await request(app).post('/api/login').set('x-ggi', '1').send({ email: 'bob.sec@example.org', password: sB.body.portalCredentials.initialPassword }).expect(200)
+  ).body.token;
+
+  // BOLA: Unenrolled student cannot mark lesson complete
+  await request(app)
+    .post(`/api/student/lessons/${lesson.body._id}/complete`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${tokA}`)
+    .send({})
+    .expect(403);
+
+  // Unsafe avatarUrl blocked
+  await request(app)
+    .patch('/api/student/profile')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${tokA}`)
+    .send({ avatarUrl: 'javascript:alert(1)' })
+    .expect(400);
+
+  // Spoofed PNG upload (script payload disguised as image/png) rejected by magic-byte verification
+  await request(app)
+    .post('/api/upload')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${tokA}`)
+    .attach('file', Buffer.from('<script>alert(1)</script>'), { filename: 'evil.png', contentType: 'image/png' })
+    .expect(400);
+
+  // Valid PDF upload by Student A cannot be read by Student B (IDOR prevention)
+  const validPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n');
+  const upA = await request(app)
+    .post('/api/upload')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${tokA}`)
+    .attach('file', validPdf, { filename: 'alice-doc.pdf', contentType: 'application/pdf' })
+    .expect(201);
+
+  await request(app).get(upA.body.url).set('Authorization', `Bearer ${tokA}`).expect(200);
+  await request(app).get(upA.body.url).set('Authorization', `Bearer ${tokB}`).expect(403);
+  await request(app).get(upA.body.url).set('Authorization', `Bearer ${adminToken}`).expect(200);
+});
+
+test('SEO, security headers, 404 handling, and official contact details (globalgraduationinstitute@gmail.com, no placeholder phone)', async () => {
+  resetMemoryStore();
+  const { Setting } = await import('./models.js');
+  // Simulate legacy placeholder institutional settings already persisted in DB
+  await Setting.findByIdAndUpdate(
+    'institutional',
+    {
+      institutional: {
+        name: 'Global Graduate Institute',
+        shortName: 'GGI',
+        motto: 'Knowledge, Leadership and Excellence',
+        contactEmail: 'admissions@ggi.edu.example',
+        supportEmail: 'registry@ggi.edu.example',
+        phone: '+44 (0) 20 7946 0192',
+        address: 'Academic Senate House, Global Online Campus',
+        applicationFee: 75,
+        currency: 'USD',
+        notice: 'Test notice',
+      },
+    },
+    { upsert: true, new: true }
+  );
+
+  await ensureSeedData(true);
+
+  const overview = await request(app).get('/api/public/overview').expect(200);
+  assert.equal(overview.body.institutional.contactEmail, 'globalgraduationinstitute@gmail.com');
+  assert.equal(overview.body.institutional.supportEmail, 'globalgraduationinstitute@gmail.com');
+  assert.equal(overview.body.institutional.phone, '');
+  assert.equal(overview.headers['x-content-type-options'], 'nosniff');
+  assert.equal(overview.headers['referrer-policy'], 'strict-origin-when-cross-origin');
+  assert.match(String(overview.headers['x-robots-tag']), /noindex/i);
+
+  const robots = await request(app).get('/robots.txt').set('Origin', 'https://ggi.example').expect(200);
+  assert.match(robots.text, /Disallow: \/api\//);
+  assert.match(robots.text, /Disallow: \/login/);
+  assert.match(robots.text, /Disallow: \/verify\//);
+  assert.match(robots.text, /Sitemap: https:\/\/ggi\.example\/sitemap\.xml/);
+
+  const sitemap = await request(app).get('/sitemap.xml').set('Origin', 'https://ggi.example').expect(200);
+  assert.match(sitemap.text, /<loc>https:\/\/ggi\.example\/programmes<\/loc>/);
+  assert.doesNotMatch(sitemap.text, /\/login|\/admin|\/api\//);
+});
+
+test('split deployment readiness: strict CORS allowlist, preflight OPTIONS, FRONTEND_URL links, and public CMS vs private upload visibility', async () => {
+  const prevFrontend = process.env.FRONTEND_URL;
+  const prevCors = process.env.CORS_ORIGINS;
+  const prevSite = process.env.SITE_URL;
+  process.env.FRONTEND_URL = 'https://ggi-portal.pages.dev';
+  process.env.CORS_ORIGINS = 'https://ggi-portal.pages.dev,https://portal.ggi.edu.org';
+  process.env.SITE_URL = 'https://ggi-portal.pages.dev';
+
+  try {
+    resetMemoryStore();
+    await ensureSeedData(true);
+
+    // Allowed Cloudflare Pages preflight succeeds cleanly with required headers
+    const preflightOk = await request(app)
+      .options('/api/login')
+      .set('Origin', 'https://ggi-portal.pages.dev')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'content-type,authorization,x-ggi')
+      .expect(204);
+    assert.equal(preflightOk.headers['access-control-allow-origin'], 'https://ggi-portal.pages.dev');
+    assert.equal(preflightOk.headers['access-control-allow-credentials'], 'true');
+    assert.match(String(preflightOk.headers['access-control-allow-headers']), /x-ggi/i);
+    assert.match(String(preflightOk.headers['access-control-allow-headers']), /authorization/i);
+    assert.match(String(preflightOk.headers['vary']), /Origin/i);
+
+    // Allowed custom domain also works with zero code changes
+    const customOk = await request(app).get('/api/health').set('Origin', 'https://portal.ggi.edu.org').expect(200);
+    assert.equal(customOk.headers['access-control-allow-origin'], 'https://portal.ggi.edu.org');
+
+    // Disallowed stranger origin is blocked on preflight and gets no CORS allow header on GET
+    await request(app)
+      .options('/api/login')
+      .set('Origin', 'https://evil-attacker.example')
+      .set('Access-Control-Request-Method', 'POST')
+      .expect(403);
+    const evilGet = await request(app).get('/api/public/overview').set('Origin', 'https://evil-attacker.example').expect(200);
+    assert.equal(evilGet.headers['access-control-allow-origin'], undefined);
+
+    // robots.txt and sitemap.xml reflect configured FRONTEND_URL/SITE_URL even when Host is a Render backend domain
+    const robots = await request(app).get('/robots.txt').set('Host', 'ggi-api.onrender.com').expect(200);
+    assert.match(robots.text, /Sitemap: https:\/\/ggi-portal\.pages\.dev\/sitemap\.xml/);
+
+    // Public CMS upload becomes anonymously readable; unrelated private upload stays 401
+    const { User } = await import('./models.js');
+    const bcrypt = (await import('bcryptjs')).default;
+    await User.create({
+      name: 'CMS Admin',
+      email: 'cms.admin@ggi.edu',
+      role: 'Super Administrator',
+      passwordHash: await bcrypt.hash('AdminPassword!123', 10),
+      active: true,
+    });
+    const adminTok = (
+      await request(app)
+        .post('/api/login')
+        .set('x-ggi', '1')
+        .set('X-Forwarded-For', '10.0.17.1')
+        .send({ email: 'cms.admin@ggi.edu', password: 'AdminPassword!123' })
+        .expect(200)
+    ).body.token;
+
+    const validPng = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex');
+    const privUpload = await request(app)
+      .post('/api/upload')
+      .set('x-ggi', '1')
+      .set('Authorization', `Bearer ${adminTok}`)
+      .attach('file', validPng, { filename: 'private-doc.png', contentType: 'image/png' })
+      .expect(201);
+    const pubUpload = await request(app)
+      .post('/api/upload')
+      .set('x-ggi', '1')
+      .set('Authorization', `Bearer ${adminTok}`)
+      .attach('file', validPng, { filename: 'public-news.png', contentType: 'image/png' })
+      .expect(201);
+
+    // Private upload rejects anonymous visitors
+    await request(app).get(privUpload.body.url).expect(401);
+
+    // Attaching pubUpload to CMS marks it public and readable anonymously
+    await request(app)
+      .post('/api/cms')
+      .set('x-ggi', '1')
+      .set('Authorization', `Bearer ${adminTok}`)
+      .send({
+        section: 'news',
+        title: 'Launch Notice',
+        summary: 'Short public news summary.',
+        body: 'Full body of the launch announcement.',
+        imageUrl: pubUpload.body.url,
+        published: true,
+      })
+      .expect(201);
+    await request(app).get(pubUpload.body.url).expect(200);
+    await request(app).get(privUpload.body.url).expect(401);
+  } finally {
+    if (prevFrontend === undefined) delete process.env.FRONTEND_URL;
+    else process.env.FRONTEND_URL = prevFrontend;
+    if (prevCors === undefined) delete process.env.CORS_ORIGINS;
+    else process.env.CORS_ORIGINS = prevCors;
+    if (prevSite === undefined) delete process.env.SITE_URL;
+    else process.env.SITE_URL = prevSite;
+  }
+});
+
+
 

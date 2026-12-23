@@ -665,11 +665,15 @@ export function StudentPortal({
                               {m.description && <p className="text-xs text-slate-600 mt-1">{m.description}</p>}
                             </div>
                             <div className="shrink-0">
-                              {m.fileUrl && (
-                                <a href={m.fileUrl} className="text-xs font-semibold text-[#2447a8] hover:underline">
+                              {m.fileUrl && (m.fileUrl.startsWith('/api/') ? (
+                                <button type="button" onClick={() => downloadAuthenticatedPdf(m.fileUrl, m.title || 'material').catch((e) => setErr(e.message))} className="text-xs font-semibold text-[#2447a8] hover:underline">
+                                  Download
+                                </button>
+                              ) : (
+                                <a href={m.fileUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#2447a8] hover:underline">
                                   Download
                                 </a>
-                              )}
+                              ))}
                               {m.externalUrl && (
                                 <a href={m.externalUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#2447a8] hover:underline ml-2">
                                   Open Video/Link
@@ -1053,7 +1057,11 @@ export function StudentPortal({
                   {(dissertation.documents || []).map((d: any, i: number) => (
                     <div key={i} className="py-2 flex justify-between">
                       <span>{d.title} ({formatDate(d.uploadedAt)})</span>
-                      <a href={d.url} className="font-semibold text-[#2447a8] hover:underline">Download</a>
+                      {d.url?.startsWith('/api/') ? (
+                        <button type="button" onClick={() => downloadAuthenticatedPdf(d.url, d.title || 'document').catch((e) => setErr(e.message))} className="font-semibold text-[#2447a8] hover:underline">Download</button>
+                      ) : (
+                        <a href={d.url} target="_blank" rel="noreferrer" className="font-semibold text-[#2447a8] hover:underline">Download</a>
+                      )}
                     </div>
                   ))}
                 </div>

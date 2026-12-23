@@ -17,10 +17,12 @@ import {
   Setting,
   Student,
   SupportTicket,
+  UploadAsset,
   User,
 } from './models.js';
 import { createNotification, isSmtpConfigured } from './notify.js';
 import { getMongoDiagnostics, isLiveMongo } from './db.js';
+import { optionalSafeUrlSchema } from './validation.js';
 
 const id = z.string().regex(/^[a-f0-9]{24}$/);
 const text = z.string().trim().min(2).max(200);
@@ -120,21 +122,48 @@ export function adminCms(app: Express, allow: (...r: Role[]) => RequestHandler) 
         category: z.string().trim().max(120).optional(),
         author: z.string().trim().max(120).optional(),
         date: z.string().trim().max(30).optional(),
-        imageUrl: z.string().trim().max(500).optional(),
+        imageUrl: optionalSafeUrlSchema,
         published: z.boolean().default(true),
         order: z.coerce.number().int().default(0),
       })
       .safeParse(req.body);
     if (!b.success) return void res.status(400).json({ error: 'Complete title, summary, and content body.' });
     const item = await CmsContent.create(b.data);
+    if (b.data.imageUrl?.startsWith('/api/uploads/')) {
+      const fname = b.data.imageUrl.slice('/api/uploads/'.length).split('?')[0];
+      if (/^[a-zA-Z0-9._-]+$/.test(fname)) {
+        await UploadAsset.findOneAndUpdate({ filename: fname }, { visibility: 'public' });
+      }
+    }
     await log(res, 'create-cms', item.id, `${item.section}: ${item.title}`);
     res.status(201).json(item);
   });
   app.patch('/api/cms/:id', superOnly, async (req, res) => {
     const targetId = String(req.params.id);
     if (!id.safeParse(targetId).success) return void res.status(400).json({ error: 'Invalid ID' });
-    const item = await CmsContent.findByIdAndUpdate(targetId, req.body, { new: true });
+    const b = z
+      .object({
+        section: z.enum(['about', 'news', 'research', 'faq', 'testimonial']).optional(),
+        title: text.optional(),
+        summary: z.string().trim().min(2).max(500).optional(),
+        body: z.string().trim().min(2).max(8000).optional(),
+        category: z.string().trim().max(120).optional(),
+        author: z.string().trim().max(120).optional(),
+        date: z.string().trim().max(30).optional(),
+        imageUrl: optionalSafeUrlSchema,
+        published: z.boolean().optional(),
+        order: z.coerce.number().int().optional(),
+      })
+      .safeParse(req.body);
+    if (!b.success) return void res.status(400).json({ error: 'Invalid CMS content update' });
+    const item = await CmsContent.findByIdAndUpdate(targetId, b.data, { new: true });
     if (!item) return void res.status(404).json({ error: 'Content item not found' });
+    if (b.data.imageUrl?.startsWith('/api/uploads/')) {
+      const fname = b.data.imageUrl.slice('/api/uploads/'.length).split('?')[0];
+      if (/^[a-zA-Z0-9._-]+$/.test(fname)) {
+        await UploadAsset.findOneAndUpdate({ filename: fname }, { visibility: 'public' });
+      }
+    }
     await log(res, 'update-cms', item.id);
     res.json(item);
   });
@@ -159,7 +188,7 @@ export function adminCms(app: Express, allow: (...r: Role[]) => RequestHandler) 
         motto: text,
         contactEmail: z.string().email(),
         supportEmail: z.string().email(),
-        phone: z.string().trim().max(50),
+        phone: z.string().trim().max(50).optional().default(''),
         address: z.string().trim().max(300),
         applicationFee: z.coerce.number().min(0).max(5000),
         currency: z.string().trim().max(10),

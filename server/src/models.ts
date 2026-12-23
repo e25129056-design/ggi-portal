@@ -694,6 +694,8 @@ const UploadAssetModel = model(
       originalName: String,
       mimeType: String,
       size: Number,
+      uploadedBy: { type: Schema.Types.ObjectId, index: true },
+      visibility: { type: String, default: 'private' },
       dataBase64: { type: String, required: true },
     },
     { timestamps: true }

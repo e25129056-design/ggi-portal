@@ -3,7 +3,7 @@ import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { UploadAsset, type Role } from './models.js';
+import { Material, Student, UploadAsset, User, type Role } from './models.js';
 import PDFDocument from 'pdfkit';
 
 export const UPLOAD_DIR = path.resolve(import.meta.dirname, '../uploads');
@@ -106,18 +106,77 @@ const upload = multer({
   },
 });
 
+const STAFF_UPLOAD_ROLES = new Set<string>([
+  'Super Administrator',
+  'Administrator',
+  'President',
+  'Academic Registrar',
+  'Registrar',
+  'Academic Director',
+  'Dean',
+  'Head of Department',
+  'Admissions Officer',
+  'Examination Officer',
+  'Finance Officer',
+  'Lecturer',
+  'Research Supervisor',
+]);
+
+function matchesMagicBytes(buf: Buffer, ext: string): boolean {
+  if (!buf || buf.length === 0) return false;
+  if (ext === '.pdf') return buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === '%PDF';
+  if (ext === '.png') {
+    return buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  }
+  if (ext === '.jpg' || ext === '.jpeg') {
+    return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (ext === '.webp') {
+    return buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+  }
+  if (ext === '.doc') {
+    // OLE2 compound document header
+    return buf.length >= 8 && buf[0] === 0xd0 && buf[1] === 0xcf && buf[2] === 0x11 && buf[3] === 0xe0;
+  }
+  if (ext === '.docx') {
+    // ZIP container header
+    return buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && (buf[2] === 0x03 || buf[2] === 0x05 || buf[2] === 0x07);
+  }
+  if (ext === '.txt' || ext === '.csv') {
+    // Disallow NUL bytes (binary executables disguised as text)
+    return !buf.subarray(0, Math.min(buf.length, 2048)).includes(0x00);
+  }
+  return false;
+}
+
 export function uploads(app: Express, allow: (...r: Role[]) => RequestHandler) {
   app.post('/api/upload', allow(), (req, res) => {
     upload.single('file')(req, res, async (err: any) => {
       if (err) return void res.status(400).json({ error: err.message || 'Upload failed' });
       if (!req.file) return void res.status(400).json({ error: 'Select a file to upload' });
+      const ext = path.extname(req.file.filename).toLowerCase();
+      let buf: Buffer;
       try {
-        const buf = fs.readFileSync(req.file.path);
+        buf = fs.readFileSync(req.file.path);
+      } catch {
+        return void res.status(400).json({ error: 'Unable to read uploaded file' });
+      }
+      if (!matchesMagicBytes(buf, ext)) {
+        try {
+          fs.unlinkSync(req.file.path);
+        } catch {
+          // ignore cleanup failure
+        }
+        return void res.status(400).json({ error: 'Uploaded file contents do not match the declared file type.' });
+      }
+      try {
         await UploadAsset.create({
           filename: req.file.filename,
           originalName: req.file.originalname,
           mimeType: req.file.mimetype,
           size: req.file.size,
+          uploadedBy: res.locals.user.id,
+          visibility: 'private',
           dataBase64: buf.toString('base64'),
         });
       } catch (dbErr) {
@@ -132,30 +191,58 @@ export function uploads(app: Express, allow: (...r: Role[]) => RequestHandler) {
     });
   });
 
-  app.get('/api/uploads/:filename', allow(), async (req, res) => {
+  app.get('/api/uploads/:filename', async (req, res, next) => {
     const name = path.basename(String(req.params.filename));
     if (!/^[a-zA-Z0-9._-]+$/.test(name)) return void res.status(400).json({ error: 'Invalid filename' });
     const resolved = path.resolve(UPLOAD_DIR, name);
     if (!resolved.startsWith(UPLOAD_DIR + path.sep)) return void res.status(400).json({ error: 'Invalid filename' });
 
-    if (!fs.existsSync(resolved)) {
-      const asset: any = await UploadAsset.findOne({ filename: name }).lean();
-      if (!asset?.dataBase64) return void res.status(404).json({ error: 'File not found' });
-      try {
-        fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-        fs.writeFileSync(resolved, Buffer.from(asset.dataBase64, 'base64'));
-      } catch {
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        if (asset.mimeType) res.type(asset.mimeType);
-        return void res.send(Buffer.from(asset.dataBase64, 'base64'));
-      }
-    }
+    const asset: any = await UploadAsset.findOne({ filename: name }).lean();
+    const isPublic = asset?.visibility === 'public';
 
-    const ext = path.extname(name).toLowerCase();
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    if (['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
-      return void res.sendFile(resolved);
-    }
-    res.download(resolved, name);
+    const serveFile = () => {
+      if (!fs.existsSync(resolved)) {
+        if (!asset?.dataBase64) return void res.status(404).json({ error: 'File not found' });
+        try {
+          fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+          fs.writeFileSync(resolved, Buffer.from(asset.dataBase64, 'base64'));
+        } catch {
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          if (asset.mimeType) res.type(asset.mimeType);
+          return void res.send(Buffer.from(asset.dataBase64, 'base64'));
+        }
+      }
+      const ext = path.extname(name).toLowerCase();
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
+        return void res.sendFile(resolved);
+      }
+      res.download(resolved, name);
+    };
+
+    if (isPublic) return void serveFile();
+
+    return allow()(req, res, async () => {
+      try {
+        const user = res.locals.user;
+        const isStaff = STAFF_UPLOAD_ROLES.has(user.role);
+        const isOwner = asset?.uploadedBy && String(asset.uploadedBy) === String(user.id);
+        const fileUrl = `/api/uploads/${name}`;
+
+        if (!isStaff && !isOwner) {
+          const [ownAvatar, stuAvatar, courseMaterial] = await Promise.all([
+            User.exists({ _id: user.id, avatarUrl: fileUrl }),
+            Student.exists({ $or: [{ userId: user.id }, { email: String(user.email || '').toLowerCase() }], avatarUrl: fileUrl }),
+            Material.exists({ fileUrl }),
+          ]);
+          if (!ownAvatar && !stuAvatar && !courseMaterial) {
+            return void res.status(403).json({ error: 'You do not have permission to access this file.' });
+          }
+        }
+        serveFile();
+      } catch (err) {
+        next(err);
+      }
+    });
   });
 }

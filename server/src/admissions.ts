@@ -25,6 +25,7 @@ import {
 } from './models.js';
 import { drawGgiCrest } from './awards.js';
 import { createNotification } from './notify.js';
+import { nextUniqueSequence, safeUrlSchema } from './validation.js';
 
 const id = z.string().regex(/^[a-f0-9]{24}$/);
 const text = z.string().trim().min(2).max(200);
@@ -131,7 +132,7 @@ export function admissions(app: Express, allow: (...r: Role[]) => RequestHandler
   app.post('/api/applicant/applications', allow('Applicant'), async (req, res) => {
     const b = z
       .object({
-        phone: text,
+        phone: z.string().trim().max(40).optional(),
         dob: z.string().date(),
         nationality: text,
         address: text,
@@ -142,15 +143,16 @@ export function admissions(app: Express, allow: (...r: Role[]) => RequestHandler
         qualification: text,
         gpaScore: z.string().trim().min(1).max(40),
         personalStatement: z.string().trim().min(20).max(5000),
-        documents: z.array(z.object({ name: text, url: z.string().trim().min(1) })).optional(),
+        documents: z.array(z.object({ name: text, url: safeUrlSchema })).optional(),
       })
       .safeParse(req.body);
     if (!b.success) return void res.status(400).json({ error: 'Complete all required application fields and statement (20+ chars).' });
     const prog: any = await Programme.findById(b.data.programmeId);
     if (!prog || !prog.active) return void res.status(400).json({ error: 'Selected programme is unavailable.' });
     const year = new Date().getFullYear();
-    const ctr = await Counter.findOneAndUpdate({ _id: `app-${year}` }, { $inc: { value: 1 } }, { upsert: true, new: true });
-    const applicationNumber = `APP-${year}-${String(ctr!.value).padStart(5, '0')}`;
+    const existingApps: any[] = await Application.find({ applicationNumber: new RegExp(`^APP-${year}-`) }).select('applicationNumber').lean();
+    const appSeq = await nextUniqueSequence(`app-${year}`, existingApps.map((a) => a.applicationNumber), new RegExp(`^APP-${year}-(\\d+)$`));
+    const applicationNumber = `APP-${year}-${String(appSeq).padStart(5, '0')}`;
     const appDoc = await Application.create({
       ...b.data,
       applicationNumber,
@@ -213,9 +215,19 @@ export function admissions(app: Express, allow: (...r: Role[]) => RequestHandler
 
   // Admissions Officer / Admin Queue
   app.get('/api/admissions', admissionsStaff, async (req, res) => {
-    const status = String(req.query.status || '').trim();
-    const filter = status ? { status } : {};
-    res.json(await Application.find(filter).sort({ createdAt: -1 }).limit(200));
+    for (const key of Object.keys(req.query)) {
+      if (key.includes('$') || key.includes('[') || key.includes(']')) {
+        return void res.status(400).json({ error: 'Invalid query parameter' });
+      }
+    }
+    const allowedStatuses = ['Submitted', 'Under Review', 'Shortlisted', 'Approved', 'Waitlisted', 'Rejected', 'Enrolled'] as const;
+    const rawStatus = req.query.status;
+    if (rawStatus !== undefined && rawStatus !== '') {
+      const parsed = z.enum(allowedStatuses).safeParse(rawStatus);
+      if (!parsed.success) return void res.status(400).json({ error: 'Invalid status filter' });
+      return void res.json(await Application.find({ status: parsed.data }).sort({ createdAt: -1 }).limit(200));
+    }
+    res.json(await Application.find({}).sort({ createdAt: -1 }).limit(200));
   });
 
   app.post('/api/admissions/:id/decision', admissionsStaff, async (req, res) => {
@@ -267,8 +279,9 @@ export function admissions(app: Express, allow: (...r: Role[]) => RequestHandler
     }
     const admissionYear = new Date().getFullYear();
     const durationYears = Math.max(1, Math.ceil((prog.semesters || 4) / 2));
-    const ctr = await Counter.findOneAndUpdate({ _id: `student-${admissionYear}` }, { $inc: { value: 1 } }, { upsert: true, new: true });
-    const studentId = `GGI-${admissionYear}-${String(ctr!.value).padStart(5, '0')}`;
+    const existingYearStudents: any[] = await Student.find({ studentId: new RegExp(`^GGI-${admissionYear}-`) }).select('studentId').lean();
+    const stuSeq = await nextUniqueSequence(`student-${admissionYear}`, existingYearStudents.map((st) => st.studentId), new RegExp(`^GGI-${admissionYear}-(\\d+)$`));
+    const studentId = `GGI-${admissionYear}-${String(stuSeq).padStart(5, '0')}`;
 
     const student: any = await Student.create({
       studentId,
@@ -290,9 +303,10 @@ export function admissions(app: Express, allow: (...r: Role[]) => RequestHandler
 
     // Create initial tuition invoice if programme has tuitionFee > 0
     if (Number(prog.tuitionFee || 0) > 0) {
-      const invCtr = await Counter.findOneAndUpdate({ _id: `inv-${admissionYear}` }, { $inc: { value: 1 } }, { upsert: true, new: true });
+      const existingInvs: any[] = await Invoice.find({ invoiceNumber: new RegExp(`^INV-${admissionYear}-`) }).select('invoiceNumber').lean();
+      const invSeq = await nextUniqueSequence(`inv-${admissionYear}`, existingInvs.map((i) => i.invoiceNumber), new RegExp(`^INV-${admissionYear}-(\\d+)$`));
       await Invoice.create({
-        invoiceNumber: `INV-${admissionYear}-${String(invCtr!.value).padStart(5, '0')}`,
+        invoiceNumber: `INV-${admissionYear}-${String(invSeq).padStart(5, '0')}`,
         studentId: student._id,
         feeType: 'Tuition',
         description: `Programme Tuition — ${prog.name}`,
