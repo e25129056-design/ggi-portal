@@ -444,33 +444,33 @@ export function PublicSite({
                     {inst.motto}
                   </p>
                   <h1 className="mt-3 text-4xl sm:text-5xl font-bold text-white leading-[1.12]">
-                    Advance Your Future Through Postgraduate Education
+                    Global Graduate Institute (GGI): Online Postgraduate Education
                   </h1>
                   <p className="mt-5 text-base sm:text-lg text-slate-200 leading-relaxed max-w-xl">
-                    Global Graduate Institute delivers rigorous master’s, postgraduate diploma, certificate, and doctoral pathways across an integrated digital learning and academic governance platform.
+                    Global Graduate Institute (GGI) offers four structured online and blended master’s programmes in Business, Computing &amp; Data Analytics, Educational Leadership, and Public Policy—supported by transparent admissions and verifiable academic records.
                   </p>
                   <div className="mt-8 flex flex-wrap gap-3">
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('admissions')}
+                    <a
+                      href="/admissions"
+                      onClick={navLink('admissions')}
                       className="px-6 py-3 rounded bg-[#c9a227] hover:bg-[#b5901f] text-[#0b1f4b] text-sm font-semibold whitespace-nowrap transition-colors"
                     >
                       Apply Now
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('programmes')}
+                    </a>
+                    <a
+                      href="/programmes"
+                      onClick={navLink('programmes')}
                       className="px-6 py-3 rounded border border-white/30 hover:bg-white/10 text-white text-sm font-semibold whitespace-nowrap transition-colors"
                     >
                       Explore Programmes
-                    </button>
+                    </a>
                   </div>
                 </div>
                 <div className="lg:col-span-6">
                   <div className="h-72 sm:h-96 lg:h-full min-h-[340px] rounded-lg overflow-hidden border border-white/15 bg-[#071535] relative">
                     <img
                       src="/assets/images/hero_campus_graduates_1797275953593.jpg"
-                      alt="Postgraduate scholars at Global Graduate Institute"
+                      alt="Postgraduate scholars at Global Graduate Institute (GGI)"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
@@ -483,10 +483,10 @@ export function PublicSite({
             <section className="bg-white border-b border-slate-200">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                 {[
-                  { icon: <GraduationCap className="w-5 h-5" />, title: 'Postgraduate Focus', desc: `${programmes.length || 4} active postgraduate pathways across ${schools.length || 4} schools` },
-                  { icon: <BookOpen className="w-5 h-5" />, title: 'Structured LMS', desc: 'Weekly seminars, digital libraries, timed assessments, and research supervision' },
-                  { icon: <ShieldCheck className="w-5 h-5" />, title: 'Academic Integrity', desc: 'Multi-stage senate grade approval and tamper-evident QR verification' },
-                  { icon: <Calendar className="w-5 h-5" />, title: 'Flexible Delivery', desc: 'Online full-time, part-time, blended executive, and research modes' },
+                  { icon: <GraduationCap className="w-5 h-5" />, title: 'Four Master’s Pathways', desc: `${programmes.length || 4} active postgraduate programmes across ${schools.length || 4} academic schools` },
+                  { icon: <BookOpen className="w-5 h-5" />, title: 'Structured LMS', desc: 'Weekly seminars, digital readings, timed assessments, and research supervision' },
+                  { icon: <ShieldCheck className="w-5 h-5" />, title: 'Academic Integrity', desc: 'Multi-stage grade approval and tamper-evident QR document verification' },
+                  { icon: <Calendar className="w-5 h-5" />, title: 'Flexible Delivery', desc: 'Online full-time, online part-time, and blended executive study modes' },
                 ].map((h) => (
                   <div key={h.title} className="flex items-start gap-3.5">
                     <div className="p-2.5 rounded-md bg-[#fbf8ef] border border-[#e6dcc0] text-[#0b1f4b] shrink-0">{h.icon}</div>
@@ -499,59 +499,143 @@ export function PublicSite({
               </div>
             </section>
 
-            {/* Featured Postgraduate Programmes */}
-            <section className="max-w-7xl mx-auto px-4 sm:px-6 py-14">
-              <div className="flex items-end justify-between gap-4 mb-8">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Academic Directory</p>
-                  <h2 className="mt-1 text-3xl font-bold text-[#0b1f4b]">Featured Postgraduate Programmes</h2>
+            {/* About GGI Introduction & Internal Discovery */}
+            <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-14 pb-4">
+              <div className="bg-white border border-slate-200 rounded-lg p-7 sm:p-9 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                <div className="lg:col-span-8 space-y-3">
+                  <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">About Global Graduate Institute (GGI)</p>
+                  <h2 className="text-3xl font-bold text-[#0b1f4b]">Online Postgraduate Study Built on Academic Integrity</h2>
+                  <p className="text-sm text-slate-700 leading-relaxed">
+                    Global Graduate Institute (GGI) is dedicated to structured, online postgraduate education for working professionals and aspiring scholars. Through an integrated Learning Management System, GGI coordinates course registration, weekly module instruction, monitored assessments, dissertation milestones, and transparent tuition billing in one institutional platform.
+                  </p>
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    Prospective applicants can review all four current master’s programmes, inspect published curriculum modules and entry requirements, submit supporting transcripts online, and track admission decisions directly through the Admissions Portal.
+                  </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('programmes')}
+                <div className="lg:col-span-4 space-y-2.5 text-sm border-t lg:border-t-0 lg:border-l border-slate-200 pt-5 lg:pt-0 lg:pl-7">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Quick Institutional Links</h3>
+                  <a href="/about" onClick={navLink('about')} className="block font-semibold text-[#2447a8] hover:underline">About GGI &amp; Governance &rarr;</a>
+                  <a href="/schools" onClick={navLink('schools')} className="block font-semibold text-[#2447a8] hover:underline">Schools &amp; Faculties &rarr;</a>
+                  <a href="/admissions" onClick={navLink('admissions')} className="block font-semibold text-[#2447a8] hover:underline">Admissions &amp; Online Application &rarr;</a>
+                  <a href="/entry-requirements" onClick={navLink('entry-requirements')} className="block font-semibold text-[#2447a8] hover:underline">Entry Requirements &rarr;</a>
+                  <a href="/tuition-fees" onClick={navLink('tuition-fees')} className="block font-semibold text-[#2447a8] hover:underline">Tuition &amp; Fees &rarr;</a>
+                </div>
+              </div>
+            </section>
+
+            {/* Featured Postgraduate Programmes */}
+            <section className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Current Master’s Pathways</p>
+                  <h2 className="mt-1 text-3xl font-bold text-[#0b1f4b]">GGI Postgraduate Programmes</h2>
+                  <p className="mt-1.5 text-sm text-slate-600 max-w-2xl">
+                    Explore programme overviews, curriculum modules, study modes, entry criteria, and published tuition for each of the four current programmes at Global Graduate Institute (GGI).
+                  </p>
+                </div>
+                <a
+                  href="/programmes"
+                  onClick={navLink('programmes')}
                   className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2447a8] hover:underline whitespace-nowrap shrink-0"
                 >
                   View all programmes <ArrowRight className="w-4 h-4" />
-                </button>
+                </a>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {programmes.slice(0, 4).map((p) => {
-                  const slug = programmeSlug(p);
-                  return (
-                    <article key={p._id} className="bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col">
-                      <div className="h-44 bg-[#0b1f4b] overflow-hidden">
-                        <img
-                          src={resolveAssetUrl(p.imageUrl) || '/assets/images/programme_business_exec_1797275954838.jpg'}
-                          alt={`${p.name} at Global Graduate Institute`}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <div className="p-5 flex-1 flex flex-col">
-                        <div className="text-xs text-slate-500">
-                          {p.awardLevel} · {p.duration}
+                {programmes.length > 0 ? (
+                  programmes.slice(0, 4).map((p) => {
+                    const slug = programmeSlug(p);
+                    return (
+                      <article key={p._id} className="bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col">
+                        <div className="h-44 bg-[#0b1f4b] overflow-hidden">
+                          <img
+                            src={resolveAssetUrl(p.imageUrl) || '/assets/images/programme_business_exec_1797275954838.jpg'}
+                            alt={`${p.name} at Global Graduate Institute (GGI)`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
                         </div>
+                        <div className="p-5 flex-1 flex flex-col">
+                          <div className="text-xs text-slate-500">
+                            {p.awardLevel} · {p.duration} · {p.studyMode}
+                          </div>
+                          <h3 className="mt-1.5 text-lg font-bold text-[#0b1f4b] leading-snug">
+                            <a href={`/programmes/${slug}`} onClick={navLink('programme', slug)} className="hover:underline">
+                              {p.name}
+                            </a>
+                          </h3>
+                          <p className="mt-2 text-xs text-slate-600 line-clamp-3 flex-1">{p.description}</p>
+                          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                            <span className="font-mono text-[#0b1f4b] font-semibold tabular-nums">{p.credits} Credits</span>
+                            <a
+                              href={`/programmes/${slug}`}
+                              onClick={navLink('programme', slug)}
+                              className="font-semibold text-[#2447a8] hover:underline"
+                            >
+                              View Programme &rarr;
+                            </a>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })
+                ) : (
+                  [
+                    {
+                      slug: 'master-of-business-administration-global-executive',
+                      name: 'Master of Business Administration (Global Executive)',
+                      meta: 'Master of Business Administration · 24 Months · Blended Executive',
+                    },
+                    {
+                      slug: 'master-of-science-in-computer-science-and-data-analytics',
+                      name: 'Master of Science in Computer Science & Data Analytics',
+                      meta: 'Master of Science · 24 Months · Online Full-Time',
+                    },
+                    {
+                      slug: 'master-of-education-in-educational-leadership',
+                      name: 'Master of Education in Educational Leadership',
+                      meta: 'Master of Education · 18 Months · Online Part-Time',
+                    },
+                    {
+                      slug: 'master-of-arts-in-public-policy-and-governance',
+                      name: 'Master of Arts in Public Policy & Governance',
+                      meta: 'Master of Arts · 18 Months · Online Full-Time',
+                    },
+                  ].map((item) => (
+                    <article key={item.slug} className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between gap-4">
+                      <div>
+                        <div className="text-xs text-slate-500">{item.meta}</div>
                         <h3 className="mt-1.5 text-lg font-bold text-[#0b1f4b] leading-snug">
-                          <a href={`/programmes/${slug}`} onClick={navLink('programme', slug)} className="hover:underline">
-                            {p.name}
+                          <a href={`/programmes/${item.slug}`} onClick={navLink('programme', item.slug)} className="hover:underline">
+                            {item.name}
                           </a>
                         </h3>
-                        <p className="mt-2 text-xs text-slate-600 line-clamp-3 flex-1">{p.description}</p>
-                        <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                          <span className="font-mono text-[#0b1f4b] font-semibold tabular-nums">{p.credits} Credits</span>
-                          <a
-                            href={`/programmes/${slug}`}
-                            onClick={navLink('programme', slug)}
-                            className="font-semibold text-[#2447a8] hover:underline"
-                          >
-                            Details &rarr;
-                          </a>
-                        </div>
                       </div>
+                      <a
+                        href={`/programmes/${item.slug}`}
+                        onClick={navLink('programme', item.slug)}
+                        className="text-xs font-semibold text-[#2447a8] hover:underline"
+                      >
+                        View Programme &rarr;
+                      </a>
                     </article>
-                  );
-                })}
+                  ))
+                )}
+              </div>
+
+              <div className="mt-6 bg-white border border-slate-200 rounded-lg px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600">
+                <span>
+                  <strong className="text-[#0b1f4b]">Admissions overview:</strong> Entry generally requires a recognised bachelor’s degree (or equivalent qualification for executive tracks), official transcripts, and a statement of purpose. Application fee: <span className="font-semibold text-[#0b1f4b] tabular-nums">{formatMoney(inst.applicationFee, inst.currency)}</span>.
+                </span>
+                <div className="flex flex-wrap gap-4 shrink-0">
+                  <a href="/entry-requirements" onClick={navLink('entry-requirements')} className="font-semibold text-[#2447a8] hover:underline">
+                    Entry Requirements &rarr;
+                  </a>
+                  <a href="/admissions" onClick={navLink('admissions')} className="font-semibold text-[#2447a8] hover:underline">
+                    Start Application &rarr;
+                  </a>
+                </div>
               </div>
             </section>
 
@@ -593,20 +677,20 @@ export function PublicSite({
                     </ul>
                   </div>
                   <div className="mt-8 pt-5 border-t border-white/15 flex items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('verify')}
+                    <a
+                      href="/verify"
+                      onClick={navLink('verify')}
                       className="text-xs font-semibold text-[#e7cf82] hover:underline"
                     >
                       Verify an Issued Document &rarr;
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('about')}
+                    </a>
+                    <a
+                      href="/about"
+                      onClick={navLink('about')}
                       className="px-4 py-2 rounded bg-white/10 hover:bg-white/20 text-xs font-semibold text-white"
                     >
                       About GGI
-                    </button>
+                    </a>
                   </div>
                 </div>
               </div>
@@ -629,13 +713,13 @@ export function PublicSite({
                       Master’s dissertations and doctoral research tracks are supported by milestone tracking, supervisor feedback, and structured ethics reviews.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('research')}
+                  <a
+                    href="/research"
+                    onClick={navLink('research')}
                     className="mt-5 self-start text-sm font-semibold text-[#2447a8] hover:underline"
                   >
                     Explore Research Clusters &rarr;
-                  </button>
+                  </a>
                 </div>
               </div>
 
@@ -655,13 +739,13 @@ export function PublicSite({
                     ))}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('news')}
+                <a
+                  href="/news"
+                  onClick={navLink('news')}
                   className="mt-4 self-start text-sm font-semibold text-[#2447a8] hover:underline"
                 >
                   View All News &amp; Calendar &rarr;
-                </button>
+                </a>
               </div>
             </section>
 
@@ -756,6 +840,8 @@ export function PublicSite({
               ))}
             </div>
             <div className="bg-white border border-slate-200 rounded-lg p-6 flex flex-wrap gap-6 text-sm">
+              <a href="/programmes" onClick={navLink('programmes')} className="font-semibold text-[#2447a8] hover:underline">Postgraduate Programmes &rarr;</a>
+              <a href="/admissions" onClick={navLink('admissions')} className="font-semibold text-[#2447a8] hover:underline">Admissions &amp; Apply &rarr;</a>
               <a href="/vision-mission" onClick={navLink('vision-mission')} className="font-semibold text-[#2447a8] hover:underline">Vision &amp; Mission &rarr;</a>
               <a href="/governance" onClick={navLink('governance')} className="font-semibold text-[#2447a8] hover:underline">Leadership &amp; Governance &rarr;</a>
               <a href="/schools" onClick={navLink('schools')} className="font-semibold text-[#2447a8] hover:underline">Schools &amp; Faculties &rarr;</a>
@@ -800,7 +886,16 @@ export function PublicSite({
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Postgraduate Catalogue</p>
-                <h1 className="mt-1 text-4xl font-bold text-[#0b1f4b]">Academic Programmes</h1>
+                <h1 className="mt-1 text-4xl font-bold text-[#0b1f4b]">GGI Postgraduate Programmes</h1>
+                <p className="mt-2 text-sm text-slate-600 max-w-2xl">
+                  Browse the four current online and blended master’s programmes offered by Global Graduate Institute (GGI), with curriculum modules, study modes, entry criteria, and published tuition.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-4 text-xs">
+                  <a href="/admissions" onClick={navLink('admissions')} className="font-semibold text-[#2447a8] hover:underline">Admissions &amp; Apply &rarr;</a>
+                  <a href="/entry-requirements" onClick={navLink('entry-requirements')} className="font-semibold text-[#2447a8] hover:underline">Entry Requirements &rarr;</a>
+                  <a href="/tuition-fees" onClick={navLink('tuition-fees')} className="font-semibold text-[#2447a8] hover:underline">Tuition &amp; Fees &rarr;</a>
+                  <a href="/about" onClick={navLink('about')} className="font-semibold text-[#2447a8] hover:underline">About GGI &rarr;</a>
+                </div>
               </div>
             </div>
 
@@ -960,8 +1055,14 @@ export function PublicSite({
               <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Postgraduate Admissions</p>
               <h1 className="mt-1 text-4xl font-bold text-[#0b1f4b]">Admissions &amp; Online Application</h1>
               <p className="mt-2 text-sm text-slate-600 max-w-2xl">
-                Create an applicant account to submit your postgraduate application, upload academic transcripts, track admission review decisions, and download your offer letter.
+                Create an applicant account at Global Graduate Institute (GGI) to submit your postgraduate application, upload academic transcripts, track admission review decisions, and download your offer letter.
               </p>
+              <div className="mt-3 flex flex-wrap gap-4 text-xs">
+                <a href="/programmes" onClick={navLink('programmes')} className="font-semibold text-[#2447a8] hover:underline">Explore Postgraduate Programmes &rarr;</a>
+                <a href="/entry-requirements" onClick={navLink('entry-requirements')} className="font-semibold text-[#2447a8] hover:underline">Entry Requirements &rarr;</a>
+                <a href="/tuition-fees" onClick={navLink('tuition-fees')} className="font-semibold text-[#2447a8] hover:underline">Tuition &amp; Fees &rarr;</a>
+                <a href="/about" onClick={navLink('about')} className="font-semibold text-[#2447a8] hover:underline">About GGI &rarr;</a>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

@@ -48,7 +48,7 @@ export function applySeo(cfg: SeoConfig) {
   setCanonical(canonicalUrl);
 
   setMetaTag('property', 'og:type', 'website');
-  setMetaTag('property', 'og:site_name', 'Global Graduate Institute');
+  setMetaTag('property', 'og:site_name', 'Global Graduate Institute (GGI)');
   setMetaTag('property', 'og:title', cfg.title);
   setMetaTag('property', 'og:description', cfg.description);
   setMetaTag('property', 'og:url', canonicalUrl);
@@ -105,12 +105,12 @@ export function applySeo(cfg: SeoConfig) {
       '@graph': [
         {
           '@type': 'EducationalOrganization',
-          name: 'Global Graduate Institute',
-          alternateName: ['GGI', 'Global Graduate Institute (GGI)'],
+          name: 'Global Graduate Institute (GGI)',
+          alternateName: ['GGI', 'Global Graduate Institute'],
           url: origin,
           logo: imageUrl,
           description:
-            'Online and blended postgraduate institution offering programmes across Business, Computing & Data Science, Education, and Public Policy.',
+            'Global Graduate Institute (GGI) offers online and blended postgraduate programmes across Business, Computing & Data Analytics, Educational Leadership, and Public Policy.',
           email: OFFICIAL_EMAIL,
           slogan: 'Knowledge, Leadership and Excellence',
           contactPoint: {
@@ -121,8 +121,8 @@ export function applySeo(cfg: SeoConfig) {
         },
         {
           '@type': 'WebSite',
-          name: 'Global Graduate Institute',
-          alternateName: 'GGI',
+          name: 'Global Graduate Institute (GGI)',
+          alternateName: ['GGI', 'Global Graduate Institute'],
           url: origin,
           inLanguage: 'en',
         },
@@ -152,9 +152,9 @@ export function buildProgrammeSeo(name: string, slug: string, awardLevel?: strin
 
 export const PUBLIC_PAGE_SEO: Record<string, Omit<SeoConfig, 'path'>> = {
   home: {
-    title: 'Global Graduate Institute (GGI) | Online Postgraduate Programmes',
+    title: 'Global Graduate Institute (GGI) – Postgraduate Programmes',
     description:
-      'Explore online and blended postgraduate programmes in Business, Computing, Education, and Public Policy at Global Graduate Institute (GGI), apply online, and verify credentials.',
+      'Global Graduate Institute (GGI) offers online postgraduate programmes in Business, Computing, Education, and Public Policy—apply online and verify records.',
   },
   about: {
     title: 'About Global Graduate Institute (GGI) | Mission & Governance',
