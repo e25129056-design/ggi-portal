@@ -114,6 +114,8 @@ export function PublicSite({
   useEffect(() => {
     if (verifyCode) {
       setVInput(verifyCode);
+      setVErr('');
+      setVResult(null);
       api(`/verify/${encodeURIComponent(verifyCode)}`)
         .then(setVResult)
         .catch((e) => setVErr(e.message));
@@ -552,6 +554,7 @@ export function PublicSite({
                           <img
                             src={resolveAssetUrl(p.imageUrl) || '/assets/images/programme_business_exec_1797275954838.jpg'}
                             alt={`${p.name} at Global Graduate Institute (GGI)`}
+                            loading="lazy"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
@@ -702,6 +705,7 @@ export function PublicSite({
                 <img
                   src="/assets/images/research_innovation_hall_1797275954906.jpg"
                   alt="GGI Research Library"
+                  loading="lazy"
                   referrerPolicy="no-referrer"
                   className="h-52 w-full object-cover"
                 />
@@ -1262,7 +1266,7 @@ export function PublicSite({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {researchItems.map((r) => (
                 <article key={r._id} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-                  {r.imageUrl && <img src={resolveAssetUrl(r.imageUrl)} alt={r.title} referrerPolicy="no-referrer" className="h-52 w-full object-cover" />}
+                  {r.imageUrl && <img src={resolveAssetUrl(r.imageUrl)} alt={r.title} loading="lazy" referrerPolicy="no-referrer" className="h-52 w-full object-cover" />}
                   <div className="p-6">
                     <div className="text-xs text-[#2447a8] font-semibold">{r.category}</div>
                     <h2 className="mt-1 text-2xl font-bold text-[#0b1f4b]">{r.title}</h2>
@@ -1285,7 +1289,7 @@ export function PublicSite({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {newsItems.map((n) => (
                 <article key={n._id} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-                  {n.imageUrl && <img src={resolveAssetUrl(n.imageUrl)} alt={n.title} referrerPolicy="no-referrer" className="h-48 w-full object-cover" />}
+                  {n.imageUrl && <img src={resolveAssetUrl(n.imageUrl)} alt={n.title} loading="lazy" referrerPolicy="no-referrer" className="h-48 w-full object-cover" />}
                   <div className="p-6">
                     <div className="text-xs text-slate-500">
                       {n.category || 'News'} · <span className="tabular-nums">{formatDate(n.date || n.createdAt)}</span>

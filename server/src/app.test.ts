@@ -1531,5 +1531,211 @@ test('institutional expansion SEO: sitemap includes all public sections & progra
   assert.equal(tagMatches.length, 1, 'Exact Google Search Console verification tag must appear exactly once in client/index.html');
 });
 
+test('audit fixes: course material enrollment auth, portal X-Robots-Tag, enrolled application lock, lowercase PDF code, and lecturer mark enrollment check', async () => {
+  resetMemoryStore();
+  await ensureSeedData(true);
+
+  const { CourseRegistration, User } = await import('./models.js');
+  const bcrypt = (await import('bcryptjs')).default;
+  await User.create({
+    name: 'Audit Admin',
+    email: 'audit.admin@ggi.edu',
+    role: 'Super Administrator',
+    passwordHash: await bcrypt.hash('AdminPassword!123', 10),
+    active: true,
+  });
+  const adminTok = (
+    await request(app)
+      .post('/api/login')
+      .set('x-ggi', '1')
+      .set('X-Forwarded-For', '10.0.19.1')
+      .send({ email: 'audit.admin@ggi.edu', password: 'AdminPassword!123' })
+      .expect(200)
+  ).body.token;
+
+  // 1. X-Robots-Tag covers private portal routes without affecting public /student-services
+  for (const privPath of ['/admin', '/portal', '/lecturer', '/student', '/student/dashboard']) {
+    const r = await request(app).get(privPath);
+    assert.match(String(r.headers['x-robots-tag']), /noindex/i, `Expected noindex on ${privPath}`);
+  }
+  const pubStudentServices = await request(app).get('/student-services');
+  assert.equal(pubStudentServices.headers['x-robots-tag'], undefined, '/student-services must remain indexable');
+
+  // 2. Course material upload authorization & lecturer mark enrollment check
+  const progs = await request(app).get('/api/programmes').set('Authorization', `Bearer ${adminTok}`).expect(200);
+  const courses = await request(app).get('/api/courses').set('Authorization', `Bearer ${adminTok}`).expect(200);
+  const progId = progs.body[0]._id;
+  const courseId = courses.body[0]._id;
+
+  const enrolledStu = await request(app)
+    .post('/api/students')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminTok}`)
+    .send({
+      name: 'Enrolled Scholar',
+      email: 'enrolled.audit@example.org',
+      dob: '1995-05-05',
+      nationality: 'International',
+      programme: progId,
+      admissionYear: 2026,
+      expectedYear: 2028,
+    })
+    .expect(201);
+  const unenrolledStu = await request(app)
+    .post('/api/students')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminTok}`)
+    .send({
+      name: 'Other Scholar',
+      email: 'other.audit@example.org',
+      dob: '1996-06-06',
+      nationality: 'International',
+      programme: progId,
+      admissionYear: 2026,
+      expectedYear: 2028,
+    })
+    .expect(201);
+
+  await CourseRegistration.create({
+    studentId: enrolledStu.body._id,
+    courseId,
+    status: 'Approved',
+  });
+
+  // Register an Applicant account
+  await request(app)
+    .post('/api/auth/register-applicant')
+    .set('x-ggi', '1')
+    .send({
+      name: 'Applicant User',
+      email: 'applicant.audit@example.org',
+      password: 'ApplicantPassword!123',
+    })
+    .expect(201);
+  const applicantTok = (
+    await request(app)
+      .post('/api/login')
+      .set('x-ggi', '1')
+      .send({ email: 'applicant.audit@example.org', password: 'ApplicantPassword!123' })
+      .expect(200)
+  ).body.token;
+
+  const enrolledTok = (
+    await request(app)
+      .post('/api/login')
+      .set('x-ggi', '1')
+      .send({ email: 'enrolled.audit@example.org', password: enrolledStu.body.portalCredentials.initialPassword })
+      .expect(200)
+  ).body.token;
+  const unenrolledTok = (
+    await request(app)
+      .post('/api/login')
+      .set('x-ggi', '1')
+      .send({ email: 'other.audit@example.org', password: unenrolledStu.body.portalCredentials.initialPassword })
+      .expect(200)
+  ).body.token;
+
+  // Admin uploads a PDF and attaches it as a course material
+  const validPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n');
+  const matUpload = await request(app)
+    .post('/api/upload')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminTok}`)
+    .attach('file', validPdf, { filename: 'course-notes.pdf', contentType: 'application/pdf' })
+    .expect(201);
+  await request(app)
+    .post(`/api/lecturer/courses/${courseId}/materials`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminTok}`)
+    .send({ title: 'Week 1 Lecture Notes', type: 'PDF', fileUrl: matUpload.body.url })
+    .expect(201);
+
+  await request(app).get(matUpload.body.url).set('Authorization', `Bearer ${enrolledTok}`).expect(200);
+  await request(app).get(matUpload.body.url).set('Authorization', `Bearer ${unenrolledTok}`).expect(403);
+  await request(app).get(matUpload.body.url).set('Authorization', `Bearer ${applicantTok}`).expect(403);
+
+  // Lecturer cannot submit marks for an unenrolled student (403)
+  await request(app)
+    .post(`/api/lecturer/courses/${courseId}/results`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminTok}`)
+    .send({ studentId: unenrolledStu.body._id, assignment: 70, exam: 80, submitForApproval: true })
+    .expect(403);
+
+  // Enrolled student marks succeed (200)
+  await request(app)
+    .post(`/api/lecturer/courses/${courseId}/results`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminTok}`)
+    .send({ studentId: enrolledStu.body._id, assignment: 82, exam: 88, submitForApproval: true })
+    .expect(200);
+
+  // 3. Enrolled application cannot be overwritten by decision endpoint
+  const appRes = await request(app)
+    .post('/api/applicant/applications')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${applicantTok}`)
+    .send({
+      phone: '+1-555-0199',
+      dob: '1997-04-12',
+      nationality: 'International',
+      address: '14 University Ave',
+      programmeId: progId,
+      studyMode: 'Online Full-Time',
+      intakeTerm: 'September 2026',
+      previousInstitution: 'Example University',
+      qualification: 'BSc Honours',
+      gpaScore: '3.60 / 4.00',
+      personalStatement: 'I am applying for advanced postgraduate study in global leadership and governance.',
+    })
+    .expect(201);
+  await request(app)
+    .post(`/api/admissions/${appRes.body._id}/decision`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminTok}`)
+    .send({ status: 'Approved' })
+    .expect(200);
+  await request(app)
+    .post(`/api/admissions/${appRes.body._id}/enrol`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminTok}`)
+    .send({})
+    .expect(201);
+  await request(app)
+    .post(`/api/admissions/${appRes.body._id}/decision`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminTok}`)
+    .send({ status: 'Rejected' })
+    .expect(400);
+
+  // 4. Lowercase credential code works on PDF download endpoint
+  await request(app)
+    .post(`/api/students/${enrolledStu.body._id}/semesters`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminTok}`)
+    .send({
+      number: 1,
+      academicYear: '2025/2026',
+      startDate: '2025-09-01',
+      endDate: '2025-12-20',
+      institution: 'Global Graduate Institute',
+      isHistorical: true,
+      action: 'approve',
+      modules: [{ code: 'MBA701', title: 'Global Strategy', credits: 30, final: 86 }],
+    })
+    .expect(200);
+  const tr = await request(app)
+    .post(`/api/students/${enrolledStu.body._id}/credentials`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminTok}`)
+    .send({ type: 'Transcript' })
+    .expect(201);
+  const lowerPdf = await request(app)
+    .get(`/api/credentials/${String(tr.body.code).toLowerCase()}/pdf`)
+    .set('Authorization', `Bearer ${adminTok}`)
+    .expect(200);
+  assert.equal(Buffer.from(lowerPdf.body).subarray(0, 5).toString('utf8'), '%PDF-');
+});
+
 
 

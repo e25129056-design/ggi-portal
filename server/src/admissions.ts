@@ -242,6 +242,9 @@ export function admissions(app: Express, allow: (...r: Role[]) => RequestHandler
     if (!b.success) return void res.status(400).json({ error: 'Invalid decision status' });
     const appDoc: any = await Application.findById(targetId);
     if (!appDoc) return void res.status(404).json({ error: 'Application not found' });
+    if (appDoc.status === 'Enrolled') {
+      return void res.status(400).json({ error: 'Enrolled applications cannot be modified by a decision update' });
+    }
     const patch: any = {
       status: b.data.status,
       decisionNotes: b.data.decisionNotes || '',

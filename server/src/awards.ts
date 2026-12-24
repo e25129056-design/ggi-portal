@@ -1431,7 +1431,8 @@ export function awards(app: Express, allow: (...r: Role[]) => RequestHandler) {
   };
 
   const sendPdf: RequestHandler = async (req, res) => {
-    const c: any = await Credential.findOne({ code: String(req.params.code), revoked: false });
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const c: any = await Credential.findOne({ code, revoked: false });
     if (!c) return void res.status(404).json({ error: 'Document unavailable or revoked' });
     const url = `${getSiteUrl(req)}/verify/${c.code}`;
     const qr = await QRCode.toBuffer(url);

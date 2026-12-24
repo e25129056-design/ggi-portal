@@ -34,7 +34,7 @@ app.use((_req, res, next) => {
 
 // Prevent search engines from indexing APIs, auth flows, and private portal/verification records
 app.use((req, res, next) => {
-  if (/^\/(api|login|set-password|verify)(\/|$)/.test(req.path)) {
+  if (/^\/(api|login|set-password|verify|admin|portal|lecturer)(\/|$)|^\/student(\/|$)/.test(req.path)) {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
   }
   next();

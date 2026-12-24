@@ -3,7 +3,7 @@ import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { Material, Student, UploadAsset, User, type Role } from './models.js';
+import { CourseRegistration, Material, Student, UploadAsset, User, type Role } from './models.js';
 import PDFDocument from 'pdfkit';
 
 export const UPLOAD_DIR = path.resolve(import.meta.dirname, '../uploads');
@@ -230,12 +230,26 @@ export function uploads(app: Express, allow: (...r: Role[]) => RequestHandler) {
         const fileUrl = `/api/uploads/${name}`;
 
         if (!isStaff && !isOwner) {
-          const [ownAvatar, stuAvatar, courseMaterial] = await Promise.all([
+          const [ownAvatar, stuDoc, materials] = await Promise.all([
             User.exists({ _id: user.id, avatarUrl: fileUrl }),
-            Student.exists({ $or: [{ userId: user.id }, { email: String(user.email || '').toLowerCase() }], avatarUrl: fileUrl }),
-            Material.exists({ fileUrl }),
+            Student.findOne({ $or: [{ userId: user.id }, { email: String(user.email || '').toLowerCase() }] }).lean(),
+            Material.find({ fileUrl }).lean(),
           ]);
-          if (!ownAvatar && !stuAvatar && !courseMaterial) {
+          const stuAvatar = Boolean(stuDoc && (stuDoc as any).avatarUrl === fileUrl);
+          let enrolledCourseMaterial = false;
+          if (materials.length > 0 && stuDoc && user.role === 'Student') {
+            const courseIds = materials.map((m: any) => String(m.courseId)).filter(Boolean);
+            if (courseIds.length > 0) {
+              enrolledCourseMaterial = Boolean(
+                await CourseRegistration.exists({
+                  studentId: String((stuDoc as any)._id),
+                  courseId: { $in: courseIds },
+                  status: 'Approved',
+                })
+              );
+            }
+          }
+          if (!ownAvatar && !stuAvatar && !enrolledCourseMaterial) {
             return void res.status(403).json({ error: 'You do not have permission to access this file.' });
           }
         }

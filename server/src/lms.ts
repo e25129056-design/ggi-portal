@@ -905,6 +905,15 @@ export function lms(app: Express, allow: (...r: Role[]) => RequestHandler) {
       .safeParse(req.body);
     if (!b.success) return void res.status(400).json({ error: 'Enter marks between 0 and 100' });
 
+    const stu: any = await Student.findById(b.data.studentId);
+    if (!stu) return void res.status(404).json({ error: 'Student not found' });
+    const enrolled = await CourseRegistration.exists({
+      studentId: String(stu._id),
+      courseId: String(course._id),
+      status: 'Approved',
+    });
+    if (!enrolled) return void res.status(403).json({ error: 'Student is not enrolled in this course' });
+
     const scale = ((await Setting.findById('scale')) as any)?.scale as Scale | undefined;
     if (!scale) return void res.status(400).json({ error: 'Institutional grading scale has not been configured' });
     const activeSem: any = await SemesterConfig.findOne({ current: true });
