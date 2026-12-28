@@ -190,7 +190,7 @@ export function adminCms(app: Express, allow: (...r: Role[]) => RequestHandler) 
         supportEmail: z.string().email(),
         phone: z.string().trim().max(50).optional().default(''),
         address: z.string().trim().max(300),
-        applicationFee: z.coerce.number().min(0).max(5000),
+        applicationFee: z.coerce.number().min(0).max(5000).optional().default(0),
         currency: z.string().trim().max(10),
         notice: z.string().trim().max(1000),
       })
@@ -203,10 +203,11 @@ export function adminCms(app: Express, allow: (...r: Role[]) => RequestHandler) 
 
   app.get('/api/settings/integrations', superOnly, async (_req, res) => {
     const mongo = getMongoDiagnostics();
+    const connected = mongo.connected || isLiveMongo();
     res.json({
       mongodbConfigured: mongo.configured,
-      mongodbConnected: mongo.connected || isLiveMongo(),
-      mongodbError: mongo.error,
+      mongodbConnected: connected,
+      mongodbError: !connected && mongo.configured ? 'Unable to reach the configured database. Check server configuration and network access.' : '',
       smtpConfigured: isSmtpConfigured(),
       jwtSecretConfigured: Boolean(process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 32),
       siteUrlConfigured: Boolean(process.env.SITE_URL),
@@ -229,17 +230,20 @@ export function adminCms(app: Express, allow: (...r: Role[]) => RequestHandler) 
   });
 
   app.post('/api/notifications/read', allow(), async (req, res) => {
-    const uId = String(res.locals.user.id);
+    const u = res.locals.user;
+    const uId = String(u.id);
     if (req.body.id && id.safeParse(req.body.id).success) {
       const n: any = await Notification.findById(req.body.id);
       if (n) {
+        const isRecipient = String(n.userId || '') === uId || n.targetRole === u.role || n.targetRole === 'All';
+        if (!isRecipient) return void res.status(403).json({ error: 'Not authorised' });
         const readBy = new Set<string>(n.readBy || []);
         readBy.add(uId);
         n.set('readBy', [...readBy]);
         await n.save();
       }
     } else {
-      const list: any[] = await Notification.find({ $or: [{ userId: uId }, { targetRole: res.locals.user.role }, { targetRole: 'All' }] });
+      const list: any[] = await Notification.find({ $or: [{ userId: uId }, { targetRole: u.role }, { targetRole: 'All' }] });
       for (const n of list) {
         const readBy = new Set<string>(n.readBy || []);
         if (!readBy.has(uId)) {

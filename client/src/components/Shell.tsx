@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Bell, ChevronRight, LogOut, Menu, X } from 'lucide-react';
 import { api, apiUrl, formatDate, getAuthHeaders, User } from '../lib/api';
 
@@ -77,9 +77,25 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
 }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+      role="dialog"
+      aria-modal="true"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="bg-white border border-slate-200 rounded-lg w-full max-w-xl max-h-[90vh] overflow-y-auto shadow-xl">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
           <h3 className="text-lg font-semibold text-[#0b1f4b]">{title}</h3>
@@ -87,7 +103,7 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="p-1.5 text-slate-500 hover:text-slate-900 rounded"
+            className="p-1.5 text-slate-500 hover:text-slate-900 rounded focus-visible:outline-2 focus-visible:outline-[#c9a227]"
           >
             <X className="w-5 h-5" />
           </button>
@@ -179,6 +195,7 @@ export function PortalLayout({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<any[]>([]);
+  const notifWrapRef = useRef<HTMLDivElement>(null);
 
   const loadNotifs = () => {
     api<any[]>('/notifications')
@@ -187,8 +204,27 @@ export function PortalLayout({
   };
 
   useEffect(() => {
+    setNotifOpen(false);
     loadNotifs();
   }, [activeId]);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNotifOpen(false);
+    };
+    const onDown = (e: MouseEvent) => {
+      if (notifWrapRef.current && !notifWrapRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDown);
+    };
+  }, [notifOpen]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const activeItem = navItems.find((i) => i.id === activeId) || navItems[0];
@@ -284,11 +320,12 @@ export function PortalLayout({
             </nav>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0 relative">
+          <div className="flex items-center gap-3 shrink-0 relative" ref={notifWrapRef}>
             <button
               type="button"
               onClick={() => setNotifOpen((v) => !v)}
               aria-label="Notifications"
+              aria-expanded={notifOpen}
               className="relative p-2 rounded-md text-slate-600 hover:bg-slate-100 hover:text-[#0b1f4b]"
             >
               <Bell className="w-5 h-5" />

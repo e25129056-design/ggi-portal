@@ -19,6 +19,7 @@ import { adminCms } from './admin_cms.js';
 import { uploads } from './uploads.js';
 import { getSiteUrl } from './awards.js';
 import { optionalSafeUrlSchema } from './validation.js';
+import { buildProgrammeSsrMeta, escapeHtml, injectOriginAndSeo, loadRouteTemplate, readBaseTemplate } from './seo_html.js';
 
 export const app = express();
 app.set('trust proxy', 1);
@@ -241,7 +242,11 @@ app.patch('/api/me/profile', allow(), async (req, res) => {
     })
     .safeParse(req.body);
   if (!b.success) return void res.status(400).json({ error: 'Check profile fields' });
-  const updated = await User.findByIdAndUpdate(res.locals.user.id, b.data, { new: true });
+  const patch: any = { ...b.data };
+  if (res.locals.user.role === 'Student') {
+    delete patch.name;
+  }
+  const updated = await User.findByIdAndUpdate(res.locals.user.id, patch, { new: true });
   res.json(publicUser(updated));
 });
 
@@ -467,13 +472,118 @@ app.get('/sitemap.xml', async (req, res) => {
 const web = path.resolve(import.meta.dirname, '../../client/dist');
 const webIndex = path.join(web, 'index.html');
 if (fs.existsSync(webIndex)) {
-  app.use(express.static(web));
-  app.get(/^(?!\/api).*/, (req, res) => {
+  readBaseTemplate(webIndex);
+  app.use(express.static(web, { redirect: false, index: false }));
+  const PROGRAMME_ALIASES: Record<string, string> = {
+    'mba-global-executive': 'master-of-business-administration-global-executive',
+    'master-of-business-administration': 'master-of-business-administration-global-executive',
+    'msc-computer-science-data-analytics': 'master-of-science-in-computer-science-and-data-analytics',
+    'msc-computer-science-and-data-analytics': 'master-of-science-in-computer-science-and-data-analytics',
+    'med-educational-leadership': 'master-of-education-in-educational-leadership',
+    'ma-public-policy-governance': 'master-of-arts-in-public-policy-and-governance',
+    'ma-public-policy-and-governance': 'master-of-arts-in-public-policy-and-governance',
+  };
+  app.get(/^(?!\/api).*/, async (req, res) => {
+    const origin = getSiteUrl(req).replace(/\/+$/, '');
     const reqPath = req.path === '/' ? '/' : req.path.replace(/\/+$/, '');
-    const isVerifyRoute = /^\/verify\/[A-Za-z0-9-]+$/.test(reqPath);
-    const isProgrammeRoute = /^\/programmes\/[a-z0-9-]+$/i.test(reqPath);
-    const status = KNOWN_SPA_PATHS.has(reqPath) || isVerifyRoute || isProgrammeRoute ? 200 : 404;
-    res.status(status).sendFile(webIndex);
+    const isVerifyRoute = /^\/verify(?:\/[A-Za-z0-9-]+)?$/.test(reqPath);
+    const progMatch = reqPath.match(/^\/programmes\/([a-z0-9-]+)$/i);
+
+    if (progMatch) {
+      const requested = progMatch[1].toLowerCase();
+      const target = PROGRAMME_ALIASES[requested] || requested;
+      let matchedProg: any = null;
+      let dbFailed = false;
+      try {
+        const progs: any[] = await Programme.find({ published: { $ne: false } });
+        matchedProg =
+          progs.find((p) => {
+            const slug = toProgrammeSlug(p);
+            return slug === target || slug === requested || String(p?._id || '').toLowerCase() === requested;
+          }) || null;
+      } catch {
+        dbFailed = true;
+      }
+      if (matchedProg) {
+        const canonicalSlug = toProgrammeSlug(matchedProg);
+        const tpl = loadRouteTemplate(web, `/programmes/${canonicalSlug}`, webIndex);
+        const html = injectOriginAndSeo(tpl, origin, buildProgrammeSsrMeta(matchedProg, canonicalSlug, origin));
+        return void res.status(200).type('html').send(html);
+      }
+      if (dbFailed) {
+        const tpl = loadRouteTemplate(web, `/programmes/${target}`, webIndex);
+        return void res.status(200).type('html').send(injectOriginAndSeo(tpl, origin));
+      }
+      const tpl = readBaseTemplate(webIndex);
+      const notFoundHtml = injectOriginAndSeo(tpl, origin, {
+        title: 'Programme Not Found | Global Graduate Institute (GGI)',
+        description: 'The requested programme page could not be found on Global Graduate Institute.',
+        path: reqPath,
+        robots: 'noindex, nofollow, noarchive',
+        extraJsonLd: null,
+        bodyHtml: `<div class="min-h-screen flex flex-col bg-[#fbf8ef] text-[#252a33] max-w-3xl mx-auto px-6 py-20 text-center space-y-4"><h1>Programme Not Found</h1><p>The programme page you requested is not available. Browse our <a href="/programmes">Master's programmes</a>.</p></div>`,
+      });
+      return void res.status(404).type('html').send(notFoundHtml);
+    }
+
+    if (reqPath === '/login') {
+      const tpl = readBaseTemplate(webIndex);
+      return void res.status(200).type('html').send(
+        injectOriginAndSeo(tpl, origin, {
+          title: 'Portal Sign In | Global Graduate Institute',
+          description: 'Sign in to the Global Graduate Institute student, lecturer, applicant, or administrator portal.',
+          path: '/login',
+          robots: 'noindex, nofollow, noarchive',
+          extraJsonLd: null,
+          bodyHtml: `<div class="min-h-screen flex items-center justify-center bg-[#fbf8ef] p-6"><h1>Portal Sign In</h1></div>`,
+        })
+      );
+    }
+
+    if (reqPath === '/set-password') {
+      const tpl = readBaseTemplate(webIndex);
+      return void res.status(200).type('html').send(
+        injectOriginAndSeo(tpl, origin, {
+          title: 'Set Password | Global Graduate Institute',
+          description: 'Activate your Global Graduate Institute portal password.',
+          path: '/set-password',
+          robots: 'noindex, nofollow, noarchive',
+          extraJsonLd: null,
+          bodyHtml: `<div class="min-h-screen flex items-center justify-center bg-[#fbf8ef] p-6"><h1>Set Your Password</h1></div>`,
+        })
+      );
+    }
+
+    if (isVerifyRoute) {
+      const tpl = readBaseTemplate(webIndex);
+      return void res.status(200).type('html').send(
+        injectOriginAndSeo(tpl, origin, {
+          title: 'Verify Official Document | Global Graduate Institute (GGI)',
+          description: 'Verify the authenticity of an official Global Graduate Institute certificate or academic transcript.',
+          path: reqPath,
+          robots: 'noindex, nofollow, noarchive',
+          extraJsonLd: null,
+          bodyHtml: `<div class="min-h-screen flex items-center justify-center bg-[#fbf8ef] p-6"><h1>Public Document Verification</h1></div>`,
+        })
+      );
+    }
+
+    if (KNOWN_SPA_PATHS.has(reqPath)) {
+      const lookupPath = reqPath === '/apply' ? '/admissions' : reqPath;
+      const tpl = loadRouteTemplate(web, lookupPath, webIndex);
+      return void res.status(200).type('html').send(injectOriginAndSeo(tpl, origin));
+    }
+
+    const tpl = readBaseTemplate(webIndex);
+    const notFoundHtml = injectOriginAndSeo(tpl, origin, {
+      title: 'Page Not Found (404) | Global Graduate Institute (GGI)',
+      description: 'The requested page could not be found on Global Graduate Institute.',
+      path: reqPath,
+      robots: 'noindex, nofollow, noarchive',
+      extraJsonLd: null,
+      bodyHtml: `<div class="min-h-screen flex flex-col bg-[#fbf8ef] text-[#252a33] max-w-3xl mx-auto px-6 py-20 text-center space-y-4"><h1>Page Not Found</h1><p>The page ${escapeHtml(reqPath)} does not exist. Return to <a href="/">Global Graduate Institute</a> or browse <a href="/programmes">Master's programmes</a>.</p></div>`,
+    });
+    res.status(404).type('html').send(notFoundHtml);
   });
 } else {
   // Backend-only deployment mode (e.g., Render Web Service paired with Cloudflare Pages frontend)

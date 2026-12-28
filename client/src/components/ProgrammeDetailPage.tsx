@@ -14,6 +14,8 @@ import type { PublicPage } from '../pages/PublicSite';
 export function ProgrammeDetailPage({
   programme,
   loading = false,
+  error = false,
+  onRetry,
   allProgrammes,
   schools,
   officialEmail,
@@ -23,6 +25,8 @@ export function ProgrammeDetailPage({
 }: {
   programme?: PublicProgramme;
   loading?: boolean;
+  error?: boolean;
+  onRetry?: () => void;
   allProgrammes: PublicProgramme[];
   schools: PublicSchool[];
   officialEmail: string;
@@ -41,8 +45,12 @@ export function ProgrammeDetailPage({
     ? schools.find((s) => String(s._id) === String(programme.school))
     : undefined;
   const schoolName = school?.name || 'Academic School';
-  const tuitionLabel = programme ? formatMoney(programme.tuitionFee, programme.currency || currency) : '';
-  const applicationFeeLabel = formatMoney(applicationFee, currency);
+  const tuitionLabel = programme
+    ? typeof programme.tuitionFee === 'number' && programme.tuitionFee > 0
+      ? formatMoney(programme.tuitionFee, programme.currency || currency)
+      : '[Fee to be confirmed by GGI]'
+    : '';
+  const applicationFeeLabel = Number(applicationFee || 0) > 0 ? formatMoney(applicationFee, currency) : 'Free';
   const faqs = programme ? buildProgrammeFaqs(programme, officialEmail, applicationFeeLabel, tuitionLabel) : [];
 
   // Emit Course + FAQPage JSON-LD for this dedicated programme page
@@ -118,8 +126,43 @@ export function ProgrammeDetailPage({
   if (!programme) {
     if (loading) {
       return (
-        <section className="max-w-3xl mx-auto px-4 sm:px-6 py-24 text-center text-sm text-slate-600">
-          Loading programme details…
+        <section
+          role="status"
+          aria-live="polite"
+          className="max-w-3xl mx-auto px-4 sm:px-6 py-24 text-center space-y-4"
+        >
+          <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-[#0b1f4b]/20 border-t-[#0b1f4b]" />
+          <p className="text-sm font-medium text-[#0b1f4b]">Loading programme details…</p>
+          <p className="text-xs text-slate-500">Retrieving current curriculum, entry requirements, and tuition from Global Graduate Institute.</p>
+        </section>
+      );
+    }
+    if (error) {
+      return (
+        <section className="max-w-3xl mx-auto px-4 sm:px-6 py-20 text-center space-y-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c9a227]">Programme Catalogue</p>
+          <h1 className="text-3xl font-bold text-[#0b1f4b]">Unable to Load Programme Details</h1>
+          <p className="text-sm text-slate-600">
+            We could not reach the Global Graduate Institute programme catalogue right now. Please try again in a moment.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="px-5 py-2.5 rounded bg-[#0b1f4b] hover:bg-[#163475] text-white text-sm font-semibold"
+              >
+                Try Again
+              </button>
+            )}
+            <a
+              href="/programmes"
+              onClick={navLink('programmes')}
+              className="px-5 py-2.5 rounded border border-slate-300 bg-white text-[#0b1f4b] text-sm font-semibold hover:border-[#0b1f4b]"
+            >
+              Browse All Programmes
+            </a>
+          </div>
         </section>
       );
     }
@@ -255,6 +298,9 @@ export function ProgrammeDetailPage({
             <p className="text-sm text-slate-700 leading-relaxed">{programme.description}</p>
             <p className="text-sm text-slate-600 leading-relaxed">
               Offered by the <strong className="text-[#0b1f4b]">{schoolName}</strong> at Global Graduate Institute (GGI), this programme leads to the award of <strong className="text-[#0b1f4b]">{programme.awardLevel || programme.name}</strong> upon successful completion of all required modules and approved assessments.
+            </p>
+            <p className="text-xs text-slate-500 pt-1">
+              <strong className="text-slate-700">Accreditation &amp; Recognition Status:</strong> [To be completed by GGI — publish confirmed accrediting body and programme recognition details when officially approved.]
             </p>
           </section>
 

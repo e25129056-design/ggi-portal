@@ -63,7 +63,7 @@ export function admissions(app: Express, allow: (...r: Role[]) => RequestHandler
         name: 'Global Graduate Institute',
         shortName: 'GGI',
         motto: 'Knowledge, Leadership and Excellence',
-        applicationFee: 75,
+        applicationFee: 0,
         currency: 'USD',
       },
       schools,

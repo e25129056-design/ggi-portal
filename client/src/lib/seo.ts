@@ -14,6 +14,7 @@ export interface SeoConfig {
 
 const OFFICIAL_EMAIL = 'globalgraduationinstitute@gmail.com';
 const SOCIAL_IMAGE_PATH = '/assets/images/hero_campus_graduates_1797275953593.jpg';
+const LOGO_IMAGE_PATH = '/favicon-192x192.png';
 
 function setMetaTag(attrName: 'name' | 'property', key: string, content: string) {
   let el = document.querySelector(`meta[${attrName}="${key}"]`);
@@ -48,7 +49,7 @@ export function applySeo(cfg: SeoConfig) {
   setCanonical(canonicalUrl);
 
   setMetaTag('property', 'og:type', 'website');
-  setMetaTag('property', 'og:site_name', 'Global Graduate Institute (GGI)');
+  setMetaTag('property', 'og:site_name', 'Global Graduate Institute');
   setMetaTag('property', 'og:title', cfg.title);
   setMetaTag('property', 'og:description', cfg.description);
   setMetaTag('property', 'og:url', canonicalUrl);
@@ -105,10 +106,10 @@ export function applySeo(cfg: SeoConfig) {
       '@graph': [
         {
           '@type': 'EducationalOrganization',
-          name: 'Global Graduate Institute (GGI)',
-          alternateName: ['GGI', 'Global Graduate Institute'],
-          url: origin,
-          logo: imageUrl,
+          name: 'Global Graduate Institute',
+          alternateName: 'GGI',
+          url: `${origin}/`,
+          logo: `${origin}${LOGO_IMAGE_PATH}`,
           description:
             'Global Graduate Institute (GGI) offers online and blended postgraduate programmes across Business, Computing & Data Analytics, Educational Leadership, and Public Policy.',
           email: OFFICIAL_EMAIL,
@@ -121,9 +122,9 @@ export function applySeo(cfg: SeoConfig) {
         },
         {
           '@type': 'WebSite',
-          name: 'Global Graduate Institute (GGI)',
-          alternateName: ['GGI', 'Global Graduate Institute'],
-          url: origin,
+          name: 'Global Graduate Institute',
+          alternateName: 'GGI',
+          url: `${origin}/`,
           inLanguage: 'en',
         },
       ],
@@ -133,18 +134,23 @@ export function applySeo(cfg: SeoConfig) {
 
 export function buildProgrammeSeo(name: string, slug: string, awardLevel?: string, duration?: string, description?: string): SeoConfig {
   const shortDesc = (description || '').trim();
+  const baseDesc = `Study ${name} (${awardLevel || "Master's programme"}${duration ? `, ${duration}` : ''}) at Global Graduate Institute (GGI). View modules and apply online.`;
   const metaDesc =
-    shortDesc.length >= 60
-      ? shortDesc.slice(0, 155).replace(/\s+\S*$/, '') + (shortDesc.length > 155 ? '…' : '')
-      : `Study ${name} (${awardLevel || 'Postgraduate'}${duration ? `, ${duration}` : ''}) at Global Graduate Institute (GGI). View curriculum, fees, and apply online.`;
+    shortDesc.length >= 110 && shortDesc.length <= 160
+      ? shortDesc
+      : baseDesc.length <= 160
+        ? baseDesc
+        : `${baseDesc.slice(0, 156).replace(/\s+\S*$/, '')}…`;
+  const fullTitle = `${name} | Global Graduate Institute (GGI)`;
+  const title = fullTitle.length <= 65 ? fullTitle : `${name} | GGI`;
   return {
-    title: `${name} | Global Graduate Institute (GGI)`,
+    title,
     description: metaDesc,
     path: `/programmes/${slug}`,
     robots: 'index, follow',
     breadcrumbs: [
       { name: 'Home', path: '/' },
-      { name: 'Postgraduate Programmes', path: '/programmes' },
+      { name: "Master's Programmes", path: '/programmes' },
       { name, path: `/programmes/${slug}` },
     ],
   };
@@ -152,14 +158,14 @@ export function buildProgrammeSeo(name: string, slug: string, awardLevel?: strin
 
 export const PUBLIC_PAGE_SEO: Record<string, Omit<SeoConfig, 'path'>> = {
   home: {
-    title: 'Global Graduate Institute (GGI) – Postgraduate Programmes',
+    title: "Global Graduate Institute (GGI) – Master's Programmes",
     description:
-      'Global Graduate Institute (GGI) offers online postgraduate programmes in Business, Computing, Education, and Public Policy—apply online and verify records.',
+      "Explore four online and blended Master's programmes in Business, Computing, Education, and Public Policy at Global Graduate Institute (GGI). Apply online.",
   },
   about: {
     title: 'About Global Graduate Institute (GGI) | Mission & Governance',
     description:
-      'Learn about Global Graduate Institute (GGI), its institutional mission, governance controls, transparency notice, and four postgraduate academic schools.',
+      "Learn about Global Graduate Institute (GGI), its institutional mission, governance controls, transparency notice, and four Master's academic schools.",
     breadcrumbs: [
       { name: 'Home', path: '/' },
       { name: 'About GGI', path: '/about' },
@@ -168,7 +174,7 @@ export const PUBLIC_PAGE_SEO: Record<string, Omit<SeoConfig, 'path'>> = {
   'vision-mission': {
     title: 'Vision, Mission & Core Values | Global Graduate Institute (GGI)',
     description:
-      'Read the vision, mission, and core academic values guiding online postgraduate education and integrity at Global Graduate Institute (GGI).',
+      "Read the vision, mission, and core academic values guiding online Master's programmes and integrity at Global Graduate Institute (GGI).",
     breadcrumbs: [
       { name: 'Home', path: '/' },
       { name: 'Vision & Mission', path: '/vision-mission' },
@@ -186,25 +192,25 @@ export const PUBLIC_PAGE_SEO: Record<string, Omit<SeoConfig, 'path'>> = {
   schools: {
     title: 'Schools & Faculties | Global Graduate Institute (GGI)',
     description:
-      'Explore GGI academic schools in Business & Executive Leadership, Computing & Data Science, Education, and Public Policy & Global Governance.',
+      "Explore GGI's four academic schools offering Master's programmes in Business, Computing & Data Science, Education, and Public Policy.",
     breadcrumbs: [
       { name: 'Home', path: '/' },
       { name: 'Schools & Faculties', path: '/schools' },
     ],
   },
   programmes: {
-    title: 'Online Postgraduate Programmes | Global Graduate Institute (GGI)',
+    title: "Master's Programmes | Global Graduate Institute (GGI)",
     description:
-      'Browse online master’s programmes in Business, Computer Science & Data Analytics, Educational Leadership, and Public Policy at Global Graduate Institute (GGI).',
+      "Compare GGI's four online and blended Master's programmes in Business, Computing & Data Science, Education, and Public Policy. View curricula and apply.",
     breadcrumbs: [
       { name: 'Home', path: '/' },
-      { name: 'Programmes', path: '/programmes' },
+      { name: "Master's Programmes", path: '/programmes' },
     ],
   },
   admissions: {
     title: 'Admissions & Online Application | Global Graduate Institute (GGI)',
     description:
-      'Review entry requirements, application fees, and submit your online postgraduate application through the Global Graduate Institute (GGI) Admissions Portal.',
+      "Review entry requirements and submit your online application for GGI Master's programmes through the Global Graduate Institute Admissions Portal.",
     breadcrumbs: [
       { name: 'Home', path: '/' },
       { name: 'Admissions', path: '/admissions' },
@@ -222,7 +228,7 @@ export const PUBLIC_PAGE_SEO: Record<string, Omit<SeoConfig, 'path'>> = {
   'tuition-fees': {
     title: 'Tuition & Fees | Global Graduate Institute (GGI)',
     description:
-      'Review published postgraduate programme tuition fees, application assessment fee, and billing policies at Global Graduate Institute (GGI).',
+      'Review published postgraduate programme tuition fees, free online application details, and billing policies at Global Graduate Institute (GGI).',
     breadcrumbs: [
       { name: 'Home', path: '/' },
       { name: 'Tuition & Fees', path: '/tuition-fees' },

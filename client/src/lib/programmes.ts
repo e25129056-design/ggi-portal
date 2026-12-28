@@ -8,6 +8,7 @@ export interface ProgrammeCurriculumItem {
 export interface PublicProgramme {
   _id: string;
   name: string;
+  slug?: string;
   code?: string;
   school?: string;
   awardLevel?: string;
@@ -32,22 +33,59 @@ export interface PublicSchool {
   deanName?: string;
 }
 
-/**
- * Generates a deterministic, search-friendly URL slug from a programme title.
- */
-export function programmeSlug(p: Pick<PublicProgramme, 'name' | '_id'>): string {
-  const slug = String(p.name || '')
+const PROGRAMME_SLUG_ALIASES: Record<string, string> = {
+  'mba-global-executive': 'master-of-business-administration-global-executive',
+  'master-of-business-administration': 'master-of-business-administration-global-executive',
+  'msc-computer-science-data-analytics': 'master-of-science-in-computer-science-and-data-analytics',
+  'msc-computer-science-and-data-analytics': 'master-of-science-in-computer-science-and-data-analytics',
+  'med-educational-leadership': 'master-of-education-in-educational-leadership',
+  'ma-public-policy-governance': 'master-of-arts-in-public-policy-and-governance',
+  'ma-public-policy-and-governance': 'master-of-arts-in-public-policy-and-governance',
+};
+
+export function normalizeProgrammeSlug(raw?: string): string {
+  if (!raw) return '';
+  let decoded = String(raw);
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch {
+    // Leave raw value intact if malformed encoding
+  }
+  return decoded
+    .trim()
     .toLowerCase()
     .replace(/&/g, 'and')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return slug || String(p._id || 'programme');
+}
+
+/**
+ * Generates a deterministic, search-friendly URL slug from a programme title (or explicit slug if present).
+ */
+export function programmeSlug(p: Pick<PublicProgramme, 'name' | '_id' | 'slug'>): string {
+  const explicit = normalizeProgrammeSlug(p.slug);
+  if (explicit) return explicit;
+  const fromName = normalizeProgrammeSlug(p.name);
+  return fromName || String(p._id || 'programme').toLowerCase();
 }
 
 export function findProgrammeBySlug(programmes: PublicProgramme[], slug?: string): PublicProgramme | undefined {
-  if (!slug) return undefined;
-  const target = slug.trim().toLowerCase();
-  return programmes.find((p) => programmeSlug(p) === target || String(p._id) === target);
+  const normalized = normalizeProgrammeSlug(slug);
+  if (!normalized) return undefined;
+  const target = PROGRAMME_SLUG_ALIASES[normalized] || normalized;
+  return programmes.find((p) => {
+    const canonical = programmeSlug(p);
+    const fromName = normalizeProgrammeSlug(p.name);
+    const byId = String(p._id || '').trim().toLowerCase();
+    const byCode = normalizeProgrammeSlug(p.code);
+    return (
+      canonical === target ||
+      canonical === normalized ||
+      fromName === target ||
+      byId === normalized ||
+      (byCode !== '' && byCode === normalized)
+    );
+  });
 }
 
 /**
@@ -106,7 +144,10 @@ export function buildProgrammeFaqs(
     },
     {
       question: `What is the tuition fee for the ${p.name}?`,
-      answer: `The published total programme tuition is ${tuitionLabel}. Applicants also pay a non-refundable application assessment fee of ${applicationFeeLabel}. For current payment-plan or financial assistance enquiries, contact the Admissions Office at ${officialEmail}.`,
+      answer:
+        !applicationFeeLabel || applicationFeeLabel === 'Free'
+          ? `The published total programme tuition is ${tuitionLabel}. There is no application fee—applying is completely free. For current payment-plan or financial assistance enquiries, contact the Admissions Office at ${officialEmail}.`
+          : `The published total programme tuition is ${tuitionLabel}. Applicants also pay a non-refundable application assessment fee of ${applicationFeeLabel}. For current payment-plan or financial assistance enquiries, contact the Admissions Office at ${officialEmail}.`,
     },
     {
       question: 'Are certificates and transcripts verifiable?',

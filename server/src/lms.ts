@@ -789,6 +789,12 @@ export function lms(app: Express, allow: (...r: Role[]) => RequestHandler) {
       })
       .safeParse(req.body);
     if (!b.success) return void res.status(400).json({ error: 'Check attendance date, topic, and records' });
+    const regs: any[] = await CourseRegistration.find({ courseId: String(course._id), status: 'Approved' }).lean();
+    const enrolledIds = new Set(regs.map((r) => String(r.studentId)));
+    const unauthorized = b.data.records.find((r) => !enrolledIds.has(String(r.studentId)));
+    if (unauthorized) {
+      return void res.status(400).json({ error: 'Attendance can only be recorded for students enrolled in this course.' });
+    }
     const att = await Attendance.create({ courseId: course._id, ...b.data, recordedBy: res.locals.user.id });
     res.status(201).json(att);
   });
@@ -875,8 +881,14 @@ export function lms(app: Express, allow: (...r: Role[]) => RequestHandler) {
     const maxTheoryMarks = (exam?.questions || [])
       .filter((q: any) => q.type === 'theory')
       .reduce((sum: number, q: any) => sum + Number(q.marks || 0), 0);
-    const b = z.object({ theoryScore: z.coerce.number().min(0).max(maxTheoryMarks || 1000), feedback: longText.optional() }).safeParse(req.body);
-    if (!b.success) return void res.status(400).json({ error: `Theory score must be between 0 and ${maxTheoryMarks || 1000}.` });
+    const b = z.object({ theoryScore: z.coerce.number().finite().min(0).max(maxTheoryMarks), feedback: longText.optional() }).safeParse(req.body);
+    if (!b.success) {
+      const msg =
+        maxTheoryMarks === 0
+          ? 'This exam contains only objective questions; theory score must be 0.'
+          : `Theory score must be between 0 and ${maxTheoryMarks}.`;
+      return void res.status(400).json({ error: msg });
+    }
     const totalScore = Number(attempt.objectiveScore || 0) + b.data.theoryScore;
     const updated = await ExamAttempt.findByIdAndUpdate(
       attempt.id,

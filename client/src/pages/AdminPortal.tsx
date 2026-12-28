@@ -412,7 +412,7 @@ export function AdminPortal({
     );
   };
 
-  const runAction = async (fn: () => Promise<any>, okText: string) => {
+  const runAction = async (fn: () => Promise<any>, okText: string): Promise<boolean> => {
     setErr('');
     setMsg('');
     try {
@@ -420,8 +420,10 @@ export function AdminPortal({
       setMsg(okText);
       await loadAll();
       if (selectedStudent) await openStudentRecord(selectedStudent);
+      return true;
     } catch (e) {
       setErr((e as Error).message);
+      return false;
     }
   };
 
@@ -677,45 +679,52 @@ export function AdminPortal({
               <h2 className="text-xl font-bold text-[#0b1f4b]">Student Directory ({stuTotal || students.length})</h2>
               <input value={stuQuery} onChange={(e) => { setStuQuery(e.target.value); setStuPage(1); }} placeholder="Search name, email, or GGI ID..." className="rounded border border-slate-300 px-3 py-1.5 text-sm w-64" />
             </div>
-            <table className="w-full text-sm">
-              <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
-                <tr><th className="py-2 text-left">Student ID</th><th className="py-2 text-left">Name</th><th className="py-2 text-left">Email</th><th className="py-2 text-left">Status</th><th className="py-2 text-right">Actions</th></tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {students.map((s) => (
-                  <tr key={s._id}>
-                    <td className="py-2.5 font-mono text-xs">{s.studentId}</td>
-                    <td className="py-2.5 font-medium text-[#0b1f4b]">{s.name}</td>
-                    <td className="py-2.5 text-xs text-slate-600">{s.email}</td>
-                    <td className="py-2.5"><StatusText status={s.status} /></td>
-                    <td className="py-2.5 text-right space-x-3 text-xs whitespace-nowrap">
-                      <button type="button" onClick={() => setEditingStudent(s)} className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:underline">
-                        <Pencil className="w-3 h-3" /> Edit
-                      </button>
-                      <button type="button" onClick={() => { openStudentRecord(s); setTab('academichistory'); }} className="font-semibold text-[#2447a8] hover:underline">Academic Record</button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            setCopiedCred(false);
-                            const r: any = await api(`/students/${s._id}/invite`, {});
-                            setPortalCredModal({
-                              studentMongoId: s._id,
-                              studentName: s.name,
-                              studentCode: s.studentId,
-                              ...r,
-                            });
-                          } catch (e) { setErr((e as Error).message); }
-                        }}
-                        className="font-semibold text-[#0b1f4b] hover:underline"
-                      >
-                        Portal Access
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
+                  <tr><th className="py-2 text-left">Student ID</th><th className="py-2 text-left">Name</th><th className="py-2 text-left">Email</th><th className="py-2 text-left">Status</th><th className="py-2 text-right">Actions</th></tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {students.map((s) => (
+                    <tr key={s._id}>
+                      <td className="py-2.5 font-mono text-xs whitespace-nowrap">{s.studentId}</td>
+                      <td className="py-2.5 font-medium text-[#0b1f4b]">{s.name}</td>
+                      <td className="py-2.5 text-xs text-slate-600">{s.email}</td>
+                      <td className="py-2.5"><StatusText status={s.status} /></td>
+                      <td className="py-2.5 text-right space-x-3 text-xs whitespace-nowrap">
+                        <button type="button" onClick={() => setEditingStudent(s)} className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:underline">
+                          <Pencil className="w-3 h-3" /> Edit
+                        </button>
+                        <button type="button" onClick={() => { openStudentRecord(s); setTab('academichistory'); }} className="font-semibold text-[#2447a8] hover:underline">Academic Record</button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              setCopiedCred(false);
+                              const r: any = await api(`/students/${s._id}/invite`, {});
+                              setPortalCredModal({
+                                studentMongoId: s._id,
+                                studentName: s.name,
+                                studentCode: s.studentId,
+                                ...r,
+                              });
+                            } catch (e) { setErr((e as Error).message); }
+                          }}
+                          className="font-semibold text-[#0b1f4b] hover:underline"
+                        >
+                          Portal Access
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {!students.length && (
+                    <tr>
+                      <td colSpan={5} className="py-6 text-center text-sm text-slate-500">No students match your current search.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
             <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
               <span>Showing page {stuPage} ({students.length} of {stuTotal || students.length})</span>
               <div className="flex gap-2">
@@ -728,10 +737,30 @@ export function AdminPortal({
           {profileRequests.length > 0 && (
             <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-3">
               <h2 className="text-xl font-bold text-[#0b1f4b]">Sensitive Profile Change Requests</h2>
-              {profileRequests.map((pr) => (
+              {profileRequests.map((pr) => {
+                const labels: Record<string, string> = {
+                  name: 'Legal Name',
+                  dob: 'Date of Birth',
+                  nationality: 'Nationality',
+                  gender: 'Gender',
+                  email: 'Email Address',
+                  phone: 'Phone',
+                };
+                const requestedEntries = Object.entries(pr.requestedFields || {}).filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '');
+                return (
                 <div key={pr._id} className="border border-slate-200 rounded p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div>
-                    <strong className="text-[#0b1f4b]">{pr.studentName}</strong> — Requested: <span className="font-mono">{JSON.stringify(pr.requestedFields)}</span> · Reason: {pr.reason}
+                  <div className="space-y-1">
+                    <div>
+                      <strong className="text-[#0b1f4b]">{pr.studentName}</strong>
+                      {requestedEntries.length > 0 ? (
+                        <span className="ml-2 text-slate-700">
+                          {requestedEntries.map(([k, v]) => `${labels[k] || k}: ${String(v)}`).join(' · ')}
+                        </span>
+                      ) : (
+                        <span className="ml-2 text-slate-500">No field changes specified</span>
+                      )}
+                    </div>
+                    <div className="text-slate-500">Reason: {pr.reason || '—'}</div>
                   </div>
                   <div className="flex items-center gap-3">
                     <StatusText status={pr.status} />
@@ -743,7 +772,8 @@ export function AdminPortal({
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -817,16 +847,23 @@ export function AdminPortal({
         <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
           <h2 className="text-2xl font-bold text-[#0b1f4b]">Faculty Lecturers &amp; Research Supervisors</h2>
           <p className="text-xs text-slate-500">Create new Lecturer or Research Supervisor accounts under Users and Roles, then assign them to courses below.</p>
-          <table className="w-full text-sm">
-            <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
-              <tr><th className="py-2 text-left">Name</th><th className="py-2 text-left">Email</th><th className="py-2 text-left">Role</th><th className="py-2 text-left">Department</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {lecturers.map((l) => (
-                <tr key={l.id}><td className="py-2.5 font-medium text-[#0b1f4b]">{l.name}</td><td className="py-2.5 text-xs">{l.email}</td><td className="py-2.5 text-xs">{l.role}</td><td className="py-2.5 text-xs">{l.department || '—'}</td></tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
+                <tr><th className="py-2 text-left">Name</th><th className="py-2 text-left">Email</th><th className="py-2 text-left">Role</th><th className="py-2 text-left">Department</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {lecturers.map((l) => (
+                  <tr key={l.id}><td className="py-2.5 font-medium text-[#0b1f4b]">{l.name}</td><td className="py-2.5 text-xs">{l.email}</td><td className="py-2.5 text-xs">{l.role}</td><td className="py-2.5 text-xs">{l.department || '—'}</td></tr>
+                ))}
+                {!lecturers.length && (
+                  <tr>
+                    <td colSpan={4} className="py-6 text-center text-sm text-slate-500">No lecturers or research supervisors have been added yet.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -1250,25 +1287,28 @@ export function AdminPortal({
                 </div>
                 <StatusText status={s.status} />
               </div>
-              <table className="w-full text-xs">
-                <tbody>
-                  {(s.modules || []).map((m: any) => (
-                    <tr key={m.code} className="border-t border-slate-100">
-                      <td className="py-1 font-mono">{m.code}</td>
-                      <td className="py-1">{m.title}</td>
-                      <td className="py-1 text-right tabular-nums">Asg: {m.assignment ?? '—'} | Exam: {m.exam ?? '—'} | Final: {m.final ?? '—'} ({m.letter ?? '—'})</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <tbody>
+                    {(s.modules || []).map((m: any) => (
+                      <tr key={m.code} className="border-t border-slate-100">
+                        <td className="py-1 font-mono whitespace-nowrap">{m.code}</td>
+                        <td className="py-1">{m.title}</td>
+                        <td className="py-1 text-right tabular-nums whitespace-nowrap">Asg: {m.assignment ?? '—'} | Exam: {m.exam ?? '—'} | Final: {m.final ?? '—'} ({m.letter ?? '—'})</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               {s.status === 'Submitted' && (
-                <div className="flex gap-3 pt-2">
+                <div className="flex flex-wrap gap-3 pt-2">
                   <button type="button" onClick={() => runAction(() => api(`/semesters/${s._id}/approve`, {}), `Officially approved Semester ${s.number} for ${s.studentName}.`)} className="px-3 py-1.5 rounded bg-emerald-700 text-white font-semibold">Approve Official Results</button>
                   <button type="button" onClick={() => runAction(() => api(`/semesters/${s._id}/reject`, { reason: 'Returned for verification by Examination Officer' }), 'Returned results to Draft.')} className="px-3 py-1.5 rounded border border-red-300 text-red-700 font-semibold">Return to Draft</button>
                 </div>
               )}
             </div>
           ))}
+          {!pendingSemesters.length && <p className="text-sm text-slate-500 py-4 text-center">No semester results are awaiting approval.</p>}
         </div>
       )}
 
@@ -2085,6 +2125,11 @@ export function AdminPortal({
                     </td>
                   </tr>
                 ))}
+                {!credentials.length && (
+                  <tr>
+                    <td colSpan={6} className="py-6 text-center text-sm text-slate-500">No transcripts or certificates have been issued yet.</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

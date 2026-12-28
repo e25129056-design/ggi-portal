@@ -1363,6 +1363,7 @@ test('SEO, security headers, 404 handling, and official contact details (globalg
   assert.equal(overview.body.institutional.contactEmail, 'globalgraduationinstitute@gmail.com');
   assert.equal(overview.body.institutional.supportEmail, 'globalgraduationinstitute@gmail.com');
   assert.equal(overview.body.institutional.phone, '');
+  assert.equal(overview.body.institutional.applicationFee, 0);
   assert.equal(overview.headers['x-content-type-options'], 'nosniff');
   assert.equal(overview.headers['referrer-policy'], 'strict-origin-when-cross-origin');
   assert.match(String(overview.headers['x-robots-tag']), /noindex/i);
@@ -1737,5 +1738,494 @@ test('audit fixes: course material enrollment auth, portal X-Robots-Tag, enrolle
   assert.equal(Buffer.from(lowerPdf.body).subarray(0, 5).toString('utf8'), '%PDF-');
 });
 
+test('programme detail routing: all 4 seeded programmes resolve to 200 (exact, trailing slash, uppercase, alias) and unknown slugs return genuine 404', async () => {
+  resetMemoryStore();
+  await ensureSeedData(true);
 
+  const overview = await request(app).get('/api/public/overview').expect(200);
+  assert.ok(Array.isArray(overview.body.programmes));
+  assert.equal(overview.body.programmes.length, 4);
+
+  const toSlug = (name: string) =>
+    String(name || '')
+      .toLowerCase()
+      .replace(/&/g, 'and')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+
+  const expectedSlugs = [
+    'master-of-business-administration-global-executive',
+    'master-of-science-in-computer-science-and-data-analytics',
+    'master-of-education-in-educational-leadership',
+    'master-of-arts-in-public-policy-and-governance',
+  ];
+  const actualSlugs = overview.body.programmes.map((p: any) => toSlug(p.name)).sort();
+  assert.deepEqual(actualSlugs, [...expectedSlugs].sort());
+
+  const webIndex = path.resolve(import.meta.dirname, '../../client/dist/index.html');
+  if (fs.existsSync(webIndex)) {
+    const gscToken = 'wYFfttSdc4lvJec26hck45fjAxi2z9Lkg2UYu2OUfoU';
+    for (const slug of expectedSlugs) {
+      const exactRes = await request(app).get(`/programmes/${slug}`).expect(200);
+      assert.equal(exactRes.headers.location, undefined);
+      const tokenMatches = exactRes.text.match(new RegExp(gscToken, 'g')) || [];
+      assert.equal(tokenMatches.length, 1, `GSC token must appear exactly once on /programmes/${slug}`);
+
+      await request(app).get(`/programmes/${slug}/`).expect(200);
+      await request(app).get(`/programmes/${slug.toUpperCase()}`).expect(200);
+    }
+
+    // Short backward-compatible aliases
+    for (const alias of [
+      'mba-global-executive',
+      'msc-computer-science-data-analytics',
+      'med-educational-leadership',
+      'ma-public-policy-governance',
+    ]) {
+      await request(app).get(`/programmes/${alias}`).expect(200);
+    }
+
+    // Genuine 404 for unknown programme slugs and unknown public routes
+    const missingProg = await request(app).get('/programmes/nonexistent-audit-slug').expect(404);
+    assert.match(missingProg.text, /<div id="root">/);
+    assert.match(missingProg.text, /noindex, nofollow, noarchive/);
+    await request(app).get('/nonexistent-audit-page').expect(404);
+    await request(app).get('/programmes').expect(200);
+    await request(app).get('/about').expect(200);
+    await request(app).get('/student-services').expect(200);
+  }
+});
+
+test('crawlable SEO invariants: all 25 public routes serve unique title, description, canonical, single H1, single GSC tag, single org JSON-LD, and homepage links all 4 Master programmes', async () => {
+  resetMemoryStore();
+  await ensureSeedData(true);
+
+  const webIndex = path.resolve(import.meta.dirname, '../../client/dist/index.html');
+  if (!fs.existsSync(webIndex)) return;
+
+  const gscToken = 'wYFfttSdc4lvJec26hck45fjAxi2z9Lkg2UYu2OUfoU';
+  const routes = [
+    '/',
+    '/about',
+    '/vision-mission',
+    '/governance',
+    '/schools',
+    '/programmes',
+    '/programmes/master-of-business-administration-global-executive',
+    '/programmes/master-of-science-in-computer-science-and-data-analytics',
+    '/programmes/master-of-education-in-educational-leadership',
+    '/programmes/master-of-arts-in-public-policy-and-governance',
+    '/admissions',
+    '/entry-requirements',
+    '/tuition-fees',
+    '/scholarships',
+    '/academic-calendar',
+    '/learning-teaching',
+    '/student-services',
+    '/library-resources',
+    '/research',
+    '/news',
+    '/faq',
+    '/contact',
+    '/policies',
+    '/privacy',
+    '/terms',
+  ];
+
+  const seenTitles = new Set<string>();
+  const seenDescs = new Set<string>();
+  const seenCanonicals = new Set<string>();
+
+  for (const route of routes) {
+    const res = await request(app).get(route).expect(200);
+    assert.equal(res.headers.location, undefined, `${route} must not redirect`);
+    assert.equal(res.headers['x-robots-tag'], undefined, `${route} must not send X-Robots-Tag noindex`);
+    const html = res.text;
+
+    const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
+    assert.ok(titleMatch, `${route} missing <title>`);
+    const title = titleMatch[1].trim();
+    assert.equal(seenTitles.has(title), false, `Duplicate title on ${route}: ${title}`);
+    seenTitles.add(title);
+
+    const descMatches = [...html.matchAll(/<meta\s+name="description"\s+content="([^"]+)"/gi)];
+    assert.equal(descMatches.length, 1, `${route} must have exactly 1 meta description`);
+    const desc = descMatches[0][1].trim();
+    assert.equal(seenDescs.has(desc), false, `Duplicate meta description on ${route}`);
+    seenDescs.add(desc);
+
+    const canonMatches = [...html.matchAll(/<link\s+rel="canonical"\s+href="([^"]+)"/gi)];
+    assert.equal(canonMatches.length, 1, `${route} must have exactly 1 canonical link`);
+    const canon = canonMatches[0][1].trim();
+    assert.ok(canon.endsWith(route), `${route} canonical ${canon} must end with ${route}`);
+    assert.equal(seenCanonicals.has(canon), false, `Duplicate canonical on ${route}`);
+    seenCanonicals.add(canon);
+
+    assert.equal((html.match(/name="google-site-verification"/gi) || []).length, 1, `${route} must have 1 GSC tag`);
+    assert.equal((html.match(new RegExp(gscToken, 'g')) || []).length, 1, `${route} GSC token count != 1`);
+    assert.equal((html.match(/id="ggi-org-jsonld"/gi) || []).length, 1, `${route} must have 1 #ggi-org-jsonld`);
+    assert.equal((html.match(/<h1(\s|>)/gi) || []).length, 1, `${route} must have exactly 1 <h1>`);
+
+    if (route === '/') {
+      for (const progPath of [
+        '/programmes/master-of-business-administration-global-executive',
+        '/programmes/master-of-science-in-computer-science-and-data-analytics',
+        '/programmes/master-of-education-in-educational-leadership',
+        '/programmes/master-of-arts-in-public-policy-and-governance',
+      ]) {
+        assert.ok(html.includes(`href="${progPath}"`), `Homepage HTML must link to ${progPath}`);
+      }
+      assert.match(html, /Master's/i);
+      assert.match(html, /<meta\s+property="og:site_name"\s+content="Global Graduate Institute"\s*\/?>/i);
+      const orgJsonMatch = html.match(/<script\s+type="application\/ld\+json"\s+id="ggi-org-jsonld">([\s\S]*?)<\/script>/i);
+      assert.ok(orgJsonMatch, 'Homepage must include #ggi-org-jsonld');
+      const orgJson = JSON.parse(orgJsonMatch[1]);
+      const graph = Array.isArray(orgJson['@graph']) ? orgJson['@graph'] : [];
+      const websites = graph.filter((n: any) => n['@type'] === 'WebSite');
+      const orgs = graph.filter((n: any) => n['@type'] === 'EducationalOrganization');
+      assert.equal(websites.length, 1, 'Homepage must contain exactly 1 WebSite JSON-LD node');
+      assert.equal(websites[0].name, 'Global Graduate Institute');
+      assert.equal(websites[0].alternateName, 'GGI');
+      assert.ok(String(websites[0].url).endsWith('/'), 'WebSite url must end with /');
+      assert.equal(orgs.length, 1, 'Homepage must contain exactly 1 EducationalOrganization JSON-LD node');
+      assert.ok(String(orgs[0].logo).endsWith('/favicon-192x192.png'), 'EducationalOrganization.logo must reference /favicon-192x192.png');
+
+      // Ensure favicon assets are publicly served without auth or noindex
+      for (const [favPath, expectedType] of [
+        ['/favicon.ico', /icon/i],
+        ['/favicon.svg', /svg/i],
+        ['/favicon-48x48.png', /image\/png/i],
+        ['/favicon-32x32.png', /image\/png/i],
+        ['/favicon-192x192.png', /image\/png/i],
+        ['/apple-touch-icon.png', /image\/png/i],
+      ] as const) {
+        const favRes = await request(app).get(favPath).expect(200);
+        assert.match(String(favRes.headers['content-type'] || ''), expectedType, `${favPath} wrong Content-Type`);
+        assert.equal(favRes.headers['x-robots-tag'], undefined, `${favPath} must not send X-Robots-Tag noindex`);
+      }
+    }
+  }
+
+  // Private routes must carry noindex and single GSC tag
+  for (const priv of ['/login', '/set-password', '/verify']) {
+    const r = await request(app).get(priv).expect(200);
+    assert.match(String(r.headers['x-robots-tag']), /noindex/);
+    assert.match(r.text, /noindex, nofollow, noarchive/);
+    assert.equal((r.text.match(new RegExp(gscToken, 'g')) || []).length, 1);
+  }
+});
+
+test('payment integrity: partial payments, pending stacking guard, duplicate ref, double-verify, rejection notification, waive guard, and cross-student isolation', async () => {
+  resetMemoryStore();
+  await ensureSeedData(true);
+
+  const bcrypt = (await import('bcryptjs')).default;
+  const jwt = (await import('jsonwebtoken')).default;
+  const { User } = await import('./models.js');
+  const sign = (u: any) => jwt.sign({ id: String(u._id), v: u.sessionVersion || 0 }, process.env.JWT_SECRET!, { expiresIn: '1h' });
+
+  const adminUser: any = await User.create({
+    name: 'Finance Admin',
+    email: 'finadmin@ggi.edu',
+    role: 'Super Administrator',
+    passwordHash: await bcrypt.hash('AdminPassword!123', 10),
+    active: true,
+  });
+  const adminToken = sign(adminUser);
+
+  const finUser: any = await User.create({
+    name: 'Officer Fin',
+    email: 'officer.fin@ggi.edu',
+    role: 'Finance Officer',
+    passwordHash: await bcrypt.hash('FinancePass!123', 10),
+    active: true,
+  });
+  const finToken = sign(finUser);
+
+  const school = await request(app)
+    .post('/api/schools')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ name: 'School of Commerce' })
+    .expect(201);
+  const prog = await request(app)
+    .post('/api/programmes')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ name: 'MSc Finance', school: school.body._id, semesters: 2, credits: 60, tuitionFee: 1000 })
+    .expect(201);
+  await request(app)
+    .post(`/api/programmes/${prog.body._id}/approval`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ approvalReference: 'SENATE-FIN-01' })
+    .expect(200);
+
+  const stuA = await request(app)
+    .post('/api/students')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ name: 'Student Alpha', email: 'alpha@example.com', dob: '1996-01-01', nationality: 'British', programme: prog.body._id, admissionYear: 2026, expectedYear: 2028 })
+    .expect(201);
+  const stuB = await request(app)
+    .post('/api/students')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ name: 'Student Beta', email: 'beta@example.com', dob: '1996-02-02', nationality: 'Canadian', programme: prog.body._id, admissionYear: 2026, expectedYear: 2028 })
+    .expect(201);
+
+  const userA = await User.findOne({ email: 'alpha@example.com' });
+  const userB = await User.findOne({ email: 'beta@example.com' });
+  const tokenA = sign(userA);
+  const tokenB = sign(userB);
+
+  const invA = await request(app)
+    .post('/api/finance/invoices')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${finToken}`)
+    .send({ studentId: stuA.body._id, feeType: 'Tuition', description: 'Term 1 Fee', amount: 1000, currency: 'USD', dueDate: '2026-12-31' })
+    .expect(201);
+
+  // Cross-student isolation: Student B cannot submit payment against Student A's invoice
+  await request(app)
+    .post('/api/student/payments')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${tokenB}`)
+    .send({ invoiceId: invA.body._id, amount: 100, method: 'Bank Transfer', transactionRef: 'CROSS-REF-1' })
+    .expect(404);
+
+  // First partial payment (Pending)
+  const p1 = await request(app)
+    .post('/api/student/payments')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${tokenA}`)
+    .send({ invoiceId: invA.body._id, amount: 600, method: 'Bank Transfer', transactionRef: 'SAFE-REF-100' })
+    .expect(201);
+  assert.equal(p1.body.payment.verifiedBy, undefined);
+
+  // Case-insensitive duplicate transaction reference rejected with 409
+  await request(app)
+    .post('/api/student/payments')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${tokenA}`)
+    .send({ invoiceId: invA.body._id, amount: 100, method: 'Card Gateway', transactionRef: 'safe-ref-100' })
+    .expect(409);
+
+  // Overpayment stacking across pending payments rejected (600 pending + 500 > 1000)
+  await request(app)
+    .post('/api/student/payments')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${tokenA}`)
+    .send({ invoiceId: invA.body._id, amount: 500, method: 'Bank Transfer', transactionRef: 'SAFE-REF-STACK' })
+    .expect(400);
+
+  // Remaining 400 fits within balance
+  const p2 = await request(app)
+    .post('/api/student/payments')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${tokenA}`)
+    .send({ invoiceId: invA.body._id, amount: 400, method: 'Mobile Payment', transactionRef: 'SAFE-REF-200' })
+    .expect(201);
+
+  const finSummaryBefore = await request(app).get('/api/student/finance').set('Authorization', `Bearer ${tokenA}`).expect(200);
+  assert.equal(finSummaryBefore.body.summary.totalPending, 1000);
+  assert.equal(finSummaryBefore.body.summary.pendingCount, 2);
+
+  // Reject p2 with notes -> notifies student & frees 400 balance
+  await request(app)
+    .post(`/api/finance/payments/${p2.body.payment._id}/verify`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${finToken}`)
+    .send({ status: 'Failed', notes: 'Reference not found on bank statement' })
+    .expect(200);
+
+  const notifsA = await request(app).get('/api/notifications').set('Authorization', `Bearer ${tokenA}`).expect(200);
+  assert.ok(notifsA.body.some((n: any) => String(n.title).includes('Not Verified') && String(n.message).includes('Reference not found')));
+
+  // Verify p1 -> invoice becomes Partial (600 paid)
+  await request(app)
+    .post(`/api/finance/payments/${p1.body.payment._id}/verify`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${finToken}`)
+    .send({ status: 'Verified', notes: 'Matched deposit' })
+    .expect(200);
+
+  // Double-verify p1 rejected
+  await request(app)
+    .post(`/api/finance/payments/${p1.body.payment._id}/verify`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${finToken}`)
+    .send({ status: 'Verified' })
+    .expect(400);
+
+  // Submit and verify final 400 -> invoice becomes Paid
+  const p3 = await request(app)
+    .post('/api/student/payments')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${tokenA}`)
+    .send({ invoiceId: invA.body._id, amount: 400, method: 'Card Gateway', transactionRef: 'SAFE-REF-300' })
+    .expect(201);
+  await request(app)
+    .post(`/api/finance/payments/${p3.body.payment._id}/verify`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${finToken}`)
+    .send({ status: 'Verified' })
+    .expect(200);
+
+  // Waiving a Paid invoice must be rejected
+  await request(app)
+    .post(`/api/finance/invoices/${invA.body._id}/waive`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${finToken}`)
+    .send({})
+    .expect(400);
+
+  // Student finance history strips internal verifiedBy ID
+  const finAfter = await request(app).get('/api/student/finance').set('Authorization', `Bearer ${tokenA}`).expect(200);
+  assert.equal(finAfter.body.summary.outstanding, 0);
+  assert.equal(finAfter.body.summary.totalPaid, 1000);
+  assert.equal(finAfter.body.payments[0].verifiedBy, undefined);
+});
+
+test('security hardening: student legal name locked on profile patch, notification read IDOR blocked, objective-only exam theory score rejected, unenrolled attendance rejected, and integrations status sanitized', async () => {
+  resetMemoryStore();
+  await ensureSeedData(true);
+
+  const bcrypt = (await import('bcryptjs')).default;
+  const jwt = (await import('jsonwebtoken')).default;
+  const { User } = await import('./models.js');
+  const sign = (u: any) => jwt.sign({ id: String(u._id), v: u.sessionVersion || 0 }, process.env.JWT_SECRET!, { expiresIn: '1h' });
+
+  const adminUser: any = await User.create({
+    name: 'Sec Admin',
+    email: 'secadmin@ggi.edu',
+    role: 'Super Administrator',
+    passwordHash: await bcrypt.hash('AdminPassword!123', 10),
+    active: true,
+  });
+  const adminToken = sign(adminUser);
+
+  const lecUser: any = await User.create({
+    name: 'Dr. Security',
+    email: 'lec.sec@ggi.edu',
+    role: 'Lecturer',
+    passwordHash: await bcrypt.hash('LecturerPass!123', 10),
+    active: true,
+  });
+  const lecToken = sign(lecUser);
+
+  const school = await request(app)
+    .post('/api/schools')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ name: 'School of Security' })
+    .expect(201);
+  const prog = await request(app)
+    .post('/api/programmes')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ name: 'MSc Cybersecurity', school: school.body._id, semesters: 2, credits: 60 })
+    .expect(201);
+  await request(app)
+    .post(`/api/programmes/${prog.body._id}/approval`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ approvalReference: 'SENATE-SEC-01' })
+    .expect(200);
+  const course = await request(app)
+    .post('/api/courses')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ code: 'SEC701', title: 'Applied Security', school: school.body._id, programme: prog.body._id, semesterNumber: 1, credits: 15, lecturerId: String(lecUser._id) })
+    .expect(201);
+
+  const stu1 = await request(app)
+    .post('/api/students')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ name: 'Original Name', email: 'orig@example.com', dob: '1997-01-01', nationality: 'Kenyan', programme: prog.body._id, admissionYear: 2026, expectedYear: 2028 })
+    .expect(201);
+  const stu2 = await request(app)
+    .post('/api/students')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${adminToken}`)
+    .send({ name: 'Other Student', email: 'other@example.com', dob: '1997-02-02', nationality: 'Nigerian', programme: prog.body._id, admissionYear: 2026, expectedYear: 2028 })
+    .expect(201);
+
+  const user1: any = await User.findOne({ email: 'orig@example.com' });
+  const user2: any = await User.findOne({ email: 'other@example.com' });
+  const stu1Token = sign(user1);
+  const stu2Token = sign(user2);
+
+  // 1. Student cannot alter legal User.name directly via /api/me/profile
+  const patched = await request(app)
+    .patch('/api/me/profile')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${stu1Token}`)
+    .send({ name: 'Tampered Legal Name', bio: 'Updated bio' })
+    .expect(200);
+  assert.equal(patched.body.name, 'Original Name');
+  assert.equal(patched.body.bio, 'Updated bio');
+
+  // 2. Notification read IDOR blocked for unrelated student
+  const { createNotification } = await import('./notify.js');
+  const privateNotif: any = await createNotification({
+    userId: String(user1._id),
+    title: 'Private Student Notice',
+    message: 'Only for Student 1',
+    category: 'General',
+  });
+  await request(app)
+    .post('/api/notifications/read')
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${stu2Token}`)
+    .send({ id: String(privateNotif._id || privateNotif.id) })
+    .expect(403);
+
+  // 3. Lecturer cannot record attendance for unenrolled student
+  await request(app)
+    .post(`/api/lecturer/courses/${course.body._id}/attendance`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${lecToken}`)
+    .send({ date: '2026-10-01', topic: 'Week 1', records: [{ studentId: stu2.body._id, status: 'Present' }] })
+    .expect(400);
+
+  // 4. Lecturer cannot award theoryScore > 0 on objective-only exam
+  const reg = await request(app).post('/api/student/registrations').set('x-ggi', '1').set('Authorization', `Bearer ${stu1Token}`).send({ courseId: course.body._id }).expect(201);
+  await request(app).post('/api/student/registrations/submit').set('x-ggi', '1').set('Authorization', `Bearer ${stu1Token}`).send({}).expect(200);
+  await request(app).post(`/api/registrations/${reg.body._id}/decision`).set('x-ggi', '1').set('Authorization', `Bearer ${adminToken}`).send({ status: 'Approved' }).expect(200);
+
+  const exam = await request(app)
+    .post(`/api/lecturer/courses/${course.body._id}/exams`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${lecToken}`)
+    .send({
+      title: 'Objective Quiz',
+      startTime: new Date(Date.now() - 60_000).toISOString(),
+      endTime: new Date(Date.now() + 3600_000).toISOString(),
+      durationMinutes: 20,
+      published: true,
+      questions: [{ type: 'objective', prompt: 'CIA stands for?', options: ['Confidentiality Integrity Availability', 'None'], correctAnswer: 'Confidentiality Integrity Availability', marks: 10 }],
+    })
+    .expect(201);
+  const started = await request(app).post(`/api/student/exams/${exam.body._id}/start`).set('x-ggi', '1').set('Authorization', `Bearer ${stu1Token}`).send({}).expect(200);
+  const attempt = await request(app)
+    .post(`/api/student/exams/${exam.body._id}/submit`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${stu1Token}`)
+    .send({ answers: [{ questionId: started.body.questions[0].id, answer: 'Confidentiality Integrity Availability' }] })
+    .expect(200);
+
+  await request(app)
+    .post(`/api/lecturer/exam-attempts/${attempt.body._id}/grade`)
+    .set('x-ggi', '1')
+    .set('Authorization', `Bearer ${lecToken}`)
+    .send({ theoryScore: 50, feedback: 'Should fail' })
+    .expect(400);
+
+  // 5. Integrations endpoint never exposes raw DB error details or hostnames
+  const integ = await request(app).get('/api/settings/integrations').set('Authorization', `Bearer ${adminToken}`).expect(200);
+  assert.equal(typeof integ.body.mongodbError, 'string');
+  assert.doesNotMatch(integ.body.mongodbError, /mongodb(\+srv)?:\/\//i);
+});
 

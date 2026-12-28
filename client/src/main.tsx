@@ -67,14 +67,20 @@ function getInitialRoute(): {
   verifyCode?: string;
   programmeSlug?: string;
 } {
-  const p = location.pathname === '/' ? '/' : location.pathname.replace(/\/+$/, '');
+  const rawPath = location.pathname === '/' ? '/' : location.pathname.replace(/\/+$/, '');
+  let p = rawPath;
+  try {
+    p = decodeURIComponent(rawPath);
+  } catch {
+    p = rawPath;
+  }
   const vMatch = p.match(/^\/verify(?:\/([^/]*))?$/);
   const progMatch = p.match(/^\/programmes\/([a-z0-9-]+)$/i);
   if (p === '/') return { view: 'public', publicPage: 'home' };
   if (p === '/set-password') return { view: 'set-password', publicPage: 'home' };
   if (p === '/login') return { view: 'auth', publicPage: 'home' };
   if (vMatch) return { view: 'public', publicPage: 'verify', verifyCode: vMatch[1] };
-  if (progMatch) return { view: 'public', publicPage: 'programme', programmeSlug: progMatch[1] };
+  if (progMatch) return { view: 'public', publicPage: 'programme', programmeSlug: progMatch[1].toLowerCase() };
   if (p === '/about') return { view: 'public', publicPage: 'about' };
   if (p === '/vision-mission') return { view: 'public', publicPage: 'vision-mission' };
   if (p === '/governance') return { view: 'public', publicPage: 'governance' };
@@ -222,7 +228,7 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  if (user === undefined) {
+  if (user === undefined && view === 'portal') {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#fbf8ef] text-sm text-[#0b1f4b]">
         Loading Global Graduate Institute…
@@ -288,7 +294,7 @@ function App() {
       page={publicPage}
       verifyCode={verifyCode}
       programmeSlugParam={activeProgSlug}
-      user={user}
+      user={user ?? null}
       onNavigate={navigatePublic}
       onOpenAuth={(m) => {
         setAuthMode(m);

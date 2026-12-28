@@ -107,15 +107,17 @@ export function LecturerPortal({
     setAttendanceList(att);
   };
 
-  const runAction = async (fn: () => Promise<any>, okText: string) => {
+  const runAction = async (fn: () => Promise<any>, okText: string): Promise<boolean> => {
     setErr('');
     setMsg('');
     try {
       await fn();
       setMsg(okText);
       await loadAll();
+      return true;
     } catch (e) {
       setErr((e as Error).message);
+      return false;
     }
   };
 
@@ -287,21 +289,23 @@ export function LecturerPortal({
           <div className="bg-white border border-slate-200 rounded-lg p-6">
             <h2 className="text-xl font-bold text-[#0b1f4b] mb-4">Registered Students</h2>
             {students.length ? (
-              <table className="w-full text-sm">
-                <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
-                  <tr><th className="py-2 text-left">Student ID</th><th className="py-2 text-left">Name</th><th className="py-2 text-left">Email</th><th className="py-2 text-left">Status</th></tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {students.map((s) => (
-                    <tr key={s._id}>
-                      <td className="py-2.5 font-mono text-xs">{s.studentId}</td>
-                      <td className="py-2.5 font-medium text-[#0b1f4b]">{s.name}</td>
-                      <td className="py-2.5 text-xs text-slate-600">{s.email}</td>
-                      <td className="py-2.5"><StatusText status={s.status} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
+                    <tr><th className="py-2 text-left">Student ID</th><th className="py-2 text-left">Name</th><th className="py-2 text-left">Email</th><th className="py-2 text-left">Status</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {students.map((s) => (
+                      <tr key={s._id}>
+                        <td className="py-2.5 font-mono text-xs whitespace-nowrap">{s.studentId}</td>
+                        <td className="py-2.5 font-medium text-[#0b1f4b]">{s.name}</td>
+                        <td className="py-2.5 text-xs text-slate-600">{s.email}</td>
+                        <td className="py-2.5"><StatusText status={s.status} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : (
               <p className="text-sm text-slate-500">No students have approved registrations in this course yet.</p>
             )}
@@ -848,10 +852,14 @@ export function LecturerPortal({
         <>
           <CoursePicker />
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              runAction(() => api(`/lecturer/courses/${currentCourse._id}/announcements`, Object.fromEntries(new FormData(e.currentTarget))), 'Course announcement published to enrolled students.');
-              e.currentTarget.reset();
+              const form = e.currentTarget;
+              const ok = await runAction(
+                () => api(`/lecturer/courses/${currentCourse._id}/announcements`, Object.fromEntries(new FormData(form))),
+                'Course announcement published to enrolled students.'
+              );
+              if (ok) form.reset();
             }}
             className="bg-white border border-slate-200 rounded-lg p-6 space-y-4 max-w-2xl text-xs"
           >
@@ -869,22 +877,28 @@ export function LecturerPortal({
           <CoursePicker />
           <div className="bg-white border border-slate-200 rounded-lg p-6">
             <h2 className="text-xl font-bold text-[#0b1f4b] mb-4">Student Learning &amp; Attendance Progress</h2>
-            <table className="w-full text-sm">
-              <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
-                <tr><th className="py-2 text-left">Student</th><th className="py-2 text-right">Lesson Progress</th><th className="py-2 text-right">Attendance</th><th className="py-2 text-right">Submissions</th><th className="py-2 text-right">Avg Assignment</th></tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {students.map((st) => (
-                  <tr key={st._id}>
-                    <td className="py-2.5 font-medium text-[#0b1f4b]">{st.name} <span className="font-mono text-xs text-slate-500">({st.studentId})</span></td>
-                    <td className="py-2.5 text-right tabular-nums">{st.lessonProgress}%</td>
-                    <td className="py-2.5 text-right tabular-nums">{st.attendanceRate}%</td>
-                    <td className="py-2.5 text-right tabular-nums">{st.submissionsCount}</td>
-                    <td className="py-2.5 text-right tabular-nums">{st.avgAssignmentScore != null ? `${st.avgAssignmentScore}%` : '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {students.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
+                    <tr><th className="py-2 text-left">Student</th><th className="py-2 text-right">Lesson Progress</th><th className="py-2 text-right">Attendance</th><th className="py-2 text-right">Submissions</th><th className="py-2 text-right">Avg Assignment</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {students.map((st) => (
+                      <tr key={st._id}>
+                        <td className="py-2.5 font-medium text-[#0b1f4b]">{st.name} <span className="font-mono text-xs text-slate-500">({st.studentId})</span></td>
+                        <td className="py-2.5 text-right tabular-nums">{st.lessonProgress}%</td>
+                        <td className="py-2.5 text-right tabular-nums">{st.attendanceRate}%</td>
+                        <td className="py-2.5 text-right tabular-nums">{st.submissionsCount}</td>
+                        <td className="py-2.5 text-right tabular-nums">{st.avgAssignmentScore != null ? `${st.avgAssignmentScore}%` : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500">No enrolled students to track in this course yet.</p>
+            )}
           </div>
         </>
       )}

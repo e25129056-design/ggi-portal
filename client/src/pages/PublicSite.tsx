@@ -80,6 +80,7 @@ export function PublicSite({
 }) {
   const [data, setData] = useState<any>(null);
   const [overviewLoaded, setOverviewLoaded] = useState(false);
+  const [overviewError, setOverviewError] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [selectedProg, setSelectedProg] = useState<any>(null);
   const [progSearch, setProgSearch] = useState('');
@@ -104,11 +105,22 @@ export function PublicSite({
   const [appMsg, setAppMsg] = useState('');
   const [appErr, setAppErr] = useState('');
 
-  useEffect(() => {
+  const loadOverview = () => {
+    setOverviewLoaded(false);
+    setOverviewError(false);
     api('/public/overview')
-      .then(setData)
-      .catch(() => {})
+      .then((res) => {
+        setData(res);
+        setOverviewError(false);
+      })
+      .catch(() => {
+        setOverviewError(true);
+      })
       .finally(() => setOverviewLoaded(true));
+  };
+
+  useEffect(() => {
+    loadOverview();
   }, []);
 
   useEffect(() => {
@@ -136,7 +148,7 @@ export function PublicSite({
     contactEmail: 'globalgraduationinstitute@gmail.com',
     supportEmail: 'globalgraduationinstitute@gmail.com',
     address: 'Academic Senate House, Global Online Campus',
-    applicationFee: 75,
+    applicationFee: 0,
     currency: 'USD',
   };
   const officialEmail = inst.contactEmail && !String(inst.contactEmail).includes('ggi.edu.example')
@@ -167,14 +179,14 @@ export function PublicSite({
           activeProgramme.description
         )
       );
-    } else if (overviewLoaded) {
+    } else if (overviewLoaded && !overviewError) {
       applySeo({
         ...PUBLIC_PAGE_SEO.notfound,
         title: 'Programme Not Found | Global Graduate Institute (GGI)',
         path: location.pathname,
       });
     }
-  }, [page, activeProgramme, overviewLoaded]);
+  }, [page, activeProgramme, overviewLoaded, overviewError, programmeSlugParam]);
 
   useEffect(() => {
     if (page === 'programme') return; // Handled directly inside ProgrammeDetailPage
@@ -446,10 +458,10 @@ export function PublicSite({
                     {inst.motto}
                   </p>
                   <h1 className="mt-3 text-4xl sm:text-5xl font-bold text-white leading-[1.12]">
-                    Global Graduate Institute (GGI): Online Postgraduate Education
+                    Global Graduate Institute (GGI): Online Master&apos;s Programmes
                   </h1>
                   <p className="mt-5 text-base sm:text-lg text-slate-200 leading-relaxed max-w-xl">
-                    Global Graduate Institute (GGI) offers four structured online and blended master’s programmes in Business, Computing &amp; Data Analytics, Educational Leadership, and Public Policy—supported by transparent admissions and verifiable academic records.
+                    Global Graduate Institute (GGI) offers four structured online and blended Master&apos;s programmes in Business, Computing &amp; Data Analytics, Educational Leadership, and Public Policy—supported by transparent admissions and verifiable academic records.
                   </p>
                   <div className="mt-8 flex flex-wrap gap-3">
                     <a
@@ -629,7 +641,7 @@ export function PublicSite({
 
               <div className="mt-6 bg-white border border-slate-200 rounded-lg px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600">
                 <span>
-                  <strong className="text-[#0b1f4b]">Admissions overview:</strong> Entry generally requires a recognised bachelor’s degree (or equivalent qualification for executive tracks), official transcripts, and a statement of purpose. Application fee: <span className="font-semibold text-[#0b1f4b] tabular-nums">{formatMoney(inst.applicationFee, inst.currency)}</span>.
+                  <strong className="text-[#0b1f4b]">Admissions overview:</strong> Entry generally requires a recognised bachelor’s degree (or equivalent qualification for executive tracks), official transcripts, and a statement of purpose. Application fee: <span className="font-semibold text-[#0b1f4b]">{Number(inst.applicationFee || 0) > 0 ? formatMoney(inst.applicationFee, inst.currency) : 'Free'}</span>.
                 </span>
                 <div className="flex flex-wrap gap-4 shrink-0">
                   <a href="/entry-requirements" onClick={navLink('entry-requirements')} className="font-semibold text-[#2447a8] hover:underline">
@@ -830,8 +842,13 @@ export function PublicSite({
               <h1 className="mt-1 text-4xl font-bold text-[#0b1f4b]">About Global Graduate Institute</h1>
               <p className="mt-2 text-base text-slate-600 font-serif italic">{inst.motto}</p>
             </div>
-            <div className="p-5 rounded-lg border border-slate-200 bg-white text-sm text-slate-700 leading-relaxed">
-              <strong className="text-[#0b1f4b]">Governance &amp; Accreditation Transparency Notice:</strong> {inst.notice}
+            <div className="p-5 rounded-lg border border-slate-200 bg-white text-sm text-slate-700 leading-relaxed space-y-2">
+              <p>
+                <strong className="text-[#0b1f4b]">Governance &amp; Accreditation Transparency Notice:</strong> {inst.notice}
+              </p>
+              <p className="text-xs text-slate-600">
+                <strong className="text-[#0b1f4b]">Accreditation &amp; Regulatory Recognition:</strong> [To be completed by GGI — enter confirmed accrediting body, licence/charter number, and official verification link before claiming external accreditation.]
+              </p>
             </div>
             <div className="space-y-6">
               {aboutItems.map((item) => (
@@ -875,6 +892,8 @@ export function PublicSite({
           <ProgrammeDetailPage
             programme={activeProgramme}
             loading={!overviewLoaded}
+            error={overviewError}
+            onRetry={loadOverview}
             allProgrammes={programmes}
             schools={schools}
             officialEmail={officialEmail}
@@ -890,9 +909,9 @@ export function PublicSite({
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-widest text-[#2447a8]">Postgraduate Catalogue</p>
-                <h1 className="mt-1 text-4xl font-bold text-[#0b1f4b]">GGI Postgraduate Programmes</h1>
+                <h1 className="mt-1 text-4xl font-bold text-[#0b1f4b]">GGI Master&apos;s Programmes</h1>
                 <p className="mt-2 text-sm text-slate-600 max-w-2xl">
-                  Browse the four current online and blended master’s programmes offered by Global Graduate Institute (GGI), with curriculum modules, study modes, entry criteria, and published tuition.
+                  Browse the four current online and blended Master&apos;s programmes offered by Global Graduate Institute (GGI), with curriculum modules, study modes, entry criteria, and published tuition.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-4 text-xs">
                   <a href="/admissions" onClick={navLink('admissions')} className="font-semibold text-[#2447a8] hover:underline">Admissions &amp; Apply &rarr;</a>
@@ -1078,10 +1097,16 @@ export function PublicSite({
                 </p>
               </div>
               <div className="bg-white border border-slate-200 rounded-lg p-5">
-                <div className="text-xs font-mono text-[#2447a8]">02. Application Fee</div>
-                <h2 className="mt-1 text-lg font-bold text-[#0b1f4b] tabular-nums">{formatMoney(inst.applicationFee, inst.currency)}</h2>
+                <div className="text-xs font-mono text-[#2447a8]">
+                  {Number(inst.applicationFee || 0) > 0 ? '02. Application Fee' : '02. Free Application'}
+                </div>
+                <h2 className="mt-1 text-lg font-bold text-[#0b1f4b] tabular-nums">
+                  {Number(inst.applicationFee || 0) > 0 ? formatMoney(inst.applicationFee, inst.currency) : 'Free'}
+                </h2>
                 <p className="mt-2 text-xs text-slate-600 leading-relaxed">
-                  Non-refundable assessment fee per application cycle, settled via the institutional finance desk upon submission.
+                  {Number(inst.applicationFee || 0) > 0
+                    ? 'Non-refundable assessment fee per application cycle, settled via the institutional finance desk upon submission.'
+                    : 'No application fee is charged. Submit your postgraduate application online at no cost.'}
                 </p>
               </div>
               <div className="bg-white border border-slate-200 rounded-lg p-5">
@@ -1339,6 +1364,11 @@ export function PublicSite({
                   </a>
                 </div>
                 <div className="flex items-center gap-3"><MapPin className="w-4 h-4 text-[#0b1f4b] shrink-0" /> <span>{inst.address}</span></div>
+                {!inst.phone && (
+                  <p className="text-xs text-slate-500 pt-1">
+                    Office telephone &amp; registered postal address: [To be added by GGI if applicable]
+                  </p>
+                )}
               </div>
             </div>
             <form onSubmit={handleContact} className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-6 space-y-4">

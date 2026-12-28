@@ -1,11 +1,14 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
+  AlertCircle,
   Award,
   Bell,
   BookMarked,
   BookOpen,
   CalendarClock,
+  CheckCircle2,
   ClipboardCheck,
+  Clock,
   CreditCard,
   FileCheck2,
   FileSpreadsheet,
@@ -15,6 +18,8 @@ import {
   History,
   LayoutDashboard,
   Microscope,
+  Printer,
+  RefreshCw,
   ScrollText,
   UserCircle,
 } from 'lucide-react';
@@ -75,6 +80,16 @@ export function StudentPortal({
   const [examAnswers, setExamAnswers] = useState<Record<string, string>>({});
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [receiptModal, setReceiptModal] = useState<any>(null);
+  const [payInvoiceId, setPayInvoiceId] = useState('');
+  const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState<'Bank Transfer' | 'Card Gateway' | 'Mobile Payment' | 'Institutional Grant'>('Bank Transfer');
+  const [payRef, setPayRef] = useState('');
+  const [paySubmitting, setPaySubmitting] = useState(false);
+  const [payOutcome, setPayOutcome] = useState<
+    | null
+    | { kind: 'pending'; payment: any; message: string }
+    | { kind: 'error'; error: string; attemptedAmount: string; attemptedRef: string; attemptedMethod: string }
+  >(null);
 
   const loadAll = async () => {
     setErr('');
@@ -163,15 +178,17 @@ export function StudentPortal({
     }
   }
 
-  const runAction = async (fn: () => Promise<any>, okText: string) => {
+  const runAction = async (fn: () => Promise<any>, okText: string): Promise<boolean> => {
     setErr('');
     setMsg('');
     try {
       await fn();
       setMsg(okText);
       await loadAll();
+      return true;
     } catch (e) {
       setErr((e as Error).message);
+      return false;
     }
   };
 
@@ -490,16 +507,18 @@ export function StudentPortal({
           {profile.programme.curriculum?.length > 0 && (
             <div>
               <h3 className="text-base font-bold text-[#0b1f4b] mb-2">Programme Curriculum</h3>
-              <table className="w-full text-sm">
-                <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
-                  <tr><th className="py-2 text-left">Code</th><th className="py-2 text-left">Module</th><th className="py-2 text-right">Semester</th><th className="py-2 text-right">Credits</th></tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {profile.programme.curriculum.map((m: any) => (
-                    <tr key={m.code}><td className="py-2 font-mono text-xs">{m.code}</td><td className="py-2">{m.title}</td><td className="py-2 text-right tabular-nums">{m.semesterNumber}</td><td className="py-2 text-right tabular-nums">{m.credits}</td></tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
+                    <tr><th className="py-2 text-left">Code</th><th className="py-2 text-left">Module</th><th className="py-2 text-right">Semester</th><th className="py-2 text-right">Credits</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {profile.programme.curriculum.map((m: any) => (
+                      <tr key={m.code}><td className="py-2 font-mono text-xs whitespace-nowrap">{m.code}</td><td className="py-2">{m.title}</td><td className="py-2 text-right tabular-nums">{m.semesterNumber}</td><td className="py-2 text-right tabular-nums">{m.credits}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
@@ -530,46 +549,48 @@ export function StudentPortal({
                 Submit Draft Courses for Approval
               </button>
             </div>
-            <table className="w-full text-sm">
-              <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
-                <tr><th className="py-2 text-left">Code</th><th className="py-2 text-left">Course Title</th><th className="py-2 text-left">Lecturer</th><th className="py-2 text-right">Credits</th><th className="py-2 text-left">Status</th><th className="py-2 text-right">Action</th></tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {(regData.courses || []).map((c: any) => {
-                  const reg = (regData.registrations || []).find((r: any) => String(r.courseId) === String(c._id));
-                  return (
-                    <tr key={c._id}>
-                      <td className="py-2.5 font-mono text-xs">{c.code}</td>
-                      <td className="py-2.5 font-medium text-[#0b1f4b]">{c.title}</td>
-                      <td className="py-2.5 text-xs text-slate-600">{c.lecturerName || 'Assigned Faculty'}</td>
-                      <td className="py-2.5 text-right tabular-nums">{c.credits}</td>
-                      <td className="py-2.5">{reg ? <StatusText status={reg.status} /> : <span className="text-xs text-slate-400">Available</span>}</td>
-                      <td className="py-2.5 text-right">
-                        {!reg ? (
-                          <button
-                            type="button"
-                            onClick={() => runAction(() => api('/student/registrations', { courseId: c._id }), `Added ${c.code} to draft registration.`)}
-                            className="text-xs font-semibold text-[#2447a8] hover:underline"
-                          >
-                            Register
-                          </button>
-                        ) : reg.status === 'Draft' ? (
-                          <button
-                            type="button"
-                            onClick={() => runAction(() => api(`/student/registrations/${reg._id}`, undefined, 'DELETE'), `Dropped ${c.code}.`)}
-                            className="text-xs font-semibold text-red-700 hover:underline"
-                          >
-                            Drop Draft
-                          </button>
-                        ) : (
-                          <span className="text-xs text-slate-400">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
+                  <tr><th className="py-2 text-left">Code</th><th className="py-2 text-left">Course Title</th><th className="py-2 text-left">Lecturer</th><th className="py-2 text-right">Credits</th><th className="py-2 text-left">Status</th><th className="py-2 text-right">Action</th></tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(regData.courses || []).map((c: any) => {
+                    const reg = (regData.registrations || []).find((r: any) => String(r.courseId) === String(c._id));
+                    return (
+                      <tr key={c._id}>
+                        <td className="py-2.5 font-mono text-xs whitespace-nowrap">{c.code}</td>
+                        <td className="py-2.5 font-medium text-[#0b1f4b]">{c.title}</td>
+                        <td className="py-2.5 text-xs text-slate-600">{c.lecturerName || 'Assigned Faculty'}</td>
+                        <td className="py-2.5 text-right tabular-nums">{c.credits}</td>
+                        <td className="py-2.5">{reg ? <StatusText status={reg.status} /> : <span className="text-xs text-slate-400">Available</span>}</td>
+                        <td className="py-2.5 text-right whitespace-nowrap">
+                          {!reg ? (
+                            <button
+                              type="button"
+                              onClick={() => runAction(() => api('/student/registrations', { courseId: c._id }), `Added ${c.code} to draft registration.`)}
+                              className="text-xs font-semibold text-[#2447a8] hover:underline"
+                            >
+                              Register
+                            </button>
+                          ) : reg.status === 'Draft' ? (
+                            <button
+                              type="button"
+                              onClick={() => runAction(() => api(`/student/registrations/${reg._id}`, undefined, 'DELETE'), `Dropped ${c.code}.`)}
+                              className="text-xs font-semibold text-red-700 hover:underline"
+                            >
+                              Drop Draft
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -768,21 +789,23 @@ export function StudentPortal({
         <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-6">
           <h2 className="text-2xl font-bold text-[#0b1f4b]">Weekly Class &amp; Examination Timetable</h2>
           {enrolledCourses.length ? (
-            <table className="w-full text-sm">
-              <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
-                <tr><th className="py-2 text-left">Course</th><th className="py-2 text-left">Schedule</th><th className="py-2 text-left">Room / Virtual Link</th><th className="py-2 text-left">Lecturer</th></tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {enrolledCourses.map((c) => (
-                  <tr key={c._id}>
-                    <td className="py-3 font-medium text-[#0b1f4b]">{c.code} — {c.title}</td>
-                    <td className="py-3 text-xs text-slate-700">{c.schedule || 'Weekly Seminar'}</td>
-                    <td className="py-3 text-xs text-slate-600">{c.roomOrLink || 'LMS Classroom'}</td>
-                    <td className="py-3 text-xs text-slate-600">{c.lecturerName || 'Assigned Faculty'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
+                  <tr><th className="py-2 text-left">Course</th><th className="py-2 text-left">Schedule</th><th className="py-2 text-left">Room / Virtual Link</th><th className="py-2 text-left">Lecturer</th></tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {enrolledCourses.map((c) => (
+                    <tr key={c._id}>
+                      <td className="py-3 font-medium text-[#0b1f4b]">{c.code} — {c.title}</td>
+                      <td className="py-3 text-xs text-slate-700">{c.schedule || 'Weekly Seminar'}</td>
+                      <td className="py-3 text-xs text-slate-600">{c.roomOrLink || 'LMS Classroom'}</td>
+                      <td className="py-3 text-xs text-slate-600">{c.lecturerName || 'Assigned Faculty'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <p className="text-sm text-slate-500">Your timetable will populate once course registrations are approved.</p>
           )}
@@ -1072,115 +1095,498 @@ export function StudentPortal({
       )}
 
       {/* 14. FEES AND PAYMENTS */}
-      {tab === 'finance' && finData && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <StatCard label="Total Billed" value={formatMoney(finData.summary?.totalBilled)} />
-            <StatCard label="Total Paid (Verified)" value={formatMoney(finData.summary?.totalPaid)} />
-            <StatCard label="Outstanding Balance" value={formatMoney(finData.summary?.outstanding)} />
-          </div>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-6">
-              <h2 className="text-xl font-bold text-[#0b1f4b] mb-3">Fee Invoices</h2>
-              <table className="w-full text-sm">
-                <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
-                  <tr><th className="py-2 text-left">Invoice</th><th className="py-2 text-left">Fee Type</th><th className="py-2 text-right">Amount</th><th className="py-2 text-right">Paid</th><th className="py-2 text-left">Status</th></tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {(finData.invoices || []).map((inv: any) => (
-                    <tr key={inv._id}>
-                      <td className="py-2.5 font-mono text-xs">{inv.invoiceNumber}</td>
-                      <td className="py-2.5">{inv.feeType}<div className="text-xs text-slate-500">{inv.description}</div></td>
-                      <td className="py-2.5 text-right tabular-nums">{formatMoney(inv.amount, inv.currency)}</td>
-                      <td className="py-2.5 text-right tabular-nums">{formatMoney(inv.amountPaid, inv.currency)}</td>
-                      <td className="py-2.5"><StatusText status={inv.status} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+      {tab === 'finance' && finData && (() => {
+        const invoices: any[] = finData.invoices || [];
+        const payments: any[] = finData.payments || [];
+        const payableInvoices = invoices.filter((i) => i.status !== 'Paid' && i.status !== 'Waived');
+        const activeInvId = payInvoiceId && payableInvoices.some((i) => String(i._id) === payInvoiceId)
+          ? payInvoiceId
+          : String(payableInvoices[0]?._id || '');
+        const selectedInv = payableInvoices.find((i) => String(i._id) === activeInvId) || null;
+        const remainingForSelected = selectedInv
+          ? Math.max(0, Number(selectedInv.amount || 0) - Number(selectedInv.amountPaid || 0))
+          : 0;
+        const pendingForSelected = selectedInv ? Number(selectedInv.pendingAmount || 0) : 0;
+        const maxSubmittable = Math.max(0, Math.round((remainingForSelected - pendingForSelected) * 100) / 100);
+        const invCurrency = selectedInv?.currency || 'USD';
+        const METHODS: Array<{ value: typeof payMethod; label: string; desc: string }> = [
+          { value: 'Bank Transfer', label: 'Bank Transfer', desc: 'Wire / ACH reference' },
+          { value: 'Card Gateway', label: 'Card Gateway', desc: 'Online card receipt' },
+          { value: 'Mobile Payment', label: 'Mobile Payment', desc: 'Mobile money ref' },
+          { value: 'Institutional Grant', label: 'Institutional Grant', desc: 'Sponsor / scholarship' },
+        ];
+
+        const handlePaySubmit = async (e: FormEvent) => {
+          e.preventDefault();
+          if (!selectedInv || paySubmitting) return;
+          const numericAmount = Number(payAmount);
+          if (!Number.isFinite(numericAmount) || numericAmount < 0.01) {
+            setPayOutcome({
+              kind: 'error',
+              error: 'Please enter a valid payment amount greater than zero.',
+              attemptedAmount: payAmount,
+              attemptedRef: payRef,
+              attemptedMethod: payMethod,
+            });
+            return;
+          }
+          if (numericAmount > maxSubmittable) {
+            setPayOutcome({
+              kind: 'error',
+              error:
+                maxSubmittable <= 0
+                  ? `Your full remaining balance (${formatMoney(remainingForSelected, invCurrency)}) is already pending Finance Office verification.`
+                  : `Entered amount exceeds the maximum amount available to submit (${formatMoney(maxSubmittable, invCurrency)}).`,
+              attemptedAmount: payAmount,
+              attemptedRef: payRef,
+              attemptedMethod: payMethod,
+            });
+            return;
+          }
+          setPaySubmitting(true);
+          setErr('');
+          setMsg('');
+          try {
+            const res: any = await api('/student/payments', {
+              invoiceId: activeInvId,
+              amount: numericAmount,
+              method: payMethod,
+              transactionRef: payRef.trim(),
+            });
+            setPayOutcome({
+              kind: 'pending',
+              payment: res.payment,
+              message: res.message || 'Your payment reference has been received and is awaiting Finance Office verification.',
+            });
+            setPayAmount('');
+            setPayRef('');
+            await loadAll();
+          } catch (error) {
+            setPayOutcome({
+              kind: 'error',
+              error: (error as Error).message || 'We could not submit your payment reference. Please check your details and try again.',
+              attemptedAmount: payAmount,
+              attemptedRef: payRef,
+              attemptedMethod: payMethod,
+            });
+          } finally {
+            setPaySubmitting(false);
+          }
+        };
+
+        return (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <StatCard label="Total Billed" value={formatMoney(finData.summary?.totalBilled)} />
+              <StatCard
+                label="Verified Paid"
+                value={formatMoney(finData.summary?.totalPaid)}
+                sub={`${finData.summary?.verifiedCount || 0} confirmed`}
+              />
+              <StatCard
+                label="Pending Review"
+                value={formatMoney(finData.summary?.totalPending || 0)}
+                sub={`${finData.summary?.pendingCount || 0} awaiting verification`}
+              />
+              <StatCard label="Outstanding Balance" value={formatMoney(finData.summary?.outstanding)} />
             </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                runAction(() => api('/student/payments', Object.fromEntries(new FormData(e.currentTarget))), 'Payment reference submitted for Finance Office verification.');
-                e.currentTarget.reset();
-              }}
-              className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-6 space-y-3"
-            >
-              <h2 className="text-xl font-bold text-[#0b1f4b]">Submit Fee Payment</h2>
-              <p className="text-xs text-slate-500">All transactions are verified on the backend by the Finance Office before receipts are confirmed.</p>
-              <label className="block text-xs font-medium text-slate-700">
-                Invoice
-                <select name="invoiceId" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm">
-                  {(finData.invoices || []).filter((i: any) => i.status !== 'Paid' && i.status !== 'Waived').map((i: any) => (
-                    <option key={i._id} value={i._id}>{i.invoiceNumber} — {i.feeType} (Due {Number(i.amount) - Number(i.amountPaid || 0)})</option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-xs font-medium text-slate-700">
-                Amount
-                <input name="amount" type="number" step="0.01" min="1" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
-              </label>
-              <label className="block text-xs font-medium text-slate-700">
-                Payment Method
-                <select name="method" className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm">
-                  <option>Bank Transfer</option>
-                  <option>Card Gateway</option>
-                  <option>Mobile Payment</option>
-                  <option>Institutional Grant</option>
-                </select>
-              </label>
-              <label className="block text-xs font-medium text-slate-700">
-                Bank / Gateway Transaction Reference
-                <input name="transactionRef" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm font-mono" />
-              </label>
-              <button className="w-full py-2.5 rounded bg-[#0b1f4b] text-white text-xs font-semibold">Submit Payment for Verification</button>
-            </form>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-lg p-6">
-            <h2 className="text-xl font-bold text-[#0b1f4b] mb-3">Payment History &amp; Receipts</h2>
-            <table className="w-full text-sm">
-              <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
-                <tr><th className="py-2 text-left">Receipt No.</th><th className="py-2 text-left">Reference</th><th className="py-2 text-left">Method</th><th className="py-2 text-right">Amount</th><th className="py-2 text-left">Status</th><th className="py-2 text-right">Receipt</th></tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {(finData.payments || []).map((p: any) => (
-                  <tr key={p._id}>
-                    <td className="py-2.5 font-mono text-xs">{p.receiptNumber}</td>
-                    <td className="py-2.5 font-mono text-xs">{p.transactionRef}</td>
-                    <td className="py-2.5 text-xs">{p.method}</td>
-                    <td className="py-2.5 text-right tabular-nums">{formatMoney(p.amount, p.currency)}</td>
-                    <td className="py-2.5"><StatusText status={p.status} /></td>
-                    <td className="py-2.5 text-right">
-                      {p.status === 'Verified' ? (
-                        <button type="button" onClick={() => setReceiptModal(p)} className="text-xs font-semibold text-[#2447a8] hover:underline">
-                          View Receipt
-                        </button>
-                      ) : (
-                        <span className="text-xs text-slate-400">Pending</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <Modal open={Boolean(receiptModal)} title="Official GGI Payment Receipt" onClose={() => setReceiptModal(null)}>
-            {receiptModal && (
-              <div className="space-y-3 text-sm">
-                <div className="font-bold text-[#0b1f4b]">Global Graduate Institute — Finance Office</div>
-                <div className="border-y border-slate-200 py-3 space-y-1 text-xs">
-                  <div>Receipt No: <strong className="font-mono">{receiptModal.receiptNumber}</strong></div>
-                  <div>Amount Verified: <strong className="tabular-nums">{formatMoney(receiptModal.amount, receiptModal.currency)}</strong></div>
-                  <div>Method: {receiptModal.method}</div>
-                  <div>Transaction Reference: <span className="font-mono">{receiptModal.transactionRef}</span></div>
-                  <div>Verified Date: {formatDate(receiptModal.verifiedAt)}</div>
+
+            {payOutcome?.kind === 'pending' && (
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-6 space-y-4">
+                <div className="flex items-start gap-3">
+                  <Clock className="w-6 h-6 text-amber-700 shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-lg font-bold text-[#0b1f4b]">Payment Submitted — Pending Verification</h3>
+                    <p className="text-sm text-slate-700 mt-1">{payOutcome.message}</p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-white border border-amber-200 rounded-md p-4 text-xs">
+                  <div>
+                    <div className="text-slate-500">Receipt Reference</div>
+                    <div className="font-mono font-semibold text-[#0b1f4b] mt-0.5">{payOutcome.payment?.receiptNumber}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Amount Submitted</div>
+                    <div className="font-bold text-[#0b1f4b] tabular-nums mt-0.5">
+                      {formatMoney(payOutcome.payment?.amount, payOutcome.payment?.currency)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Payment Method</div>
+                    <div className="font-medium text-slate-800 mt-0.5">{payOutcome.payment?.method}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Transaction Reference</div>
+                    <div className="font-mono text-slate-800 mt-0.5 break-all">{payOutcome.payment?.transactionRef}</div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setReceiptModal(payOutcome.payment)}
+                    className="px-4 py-2 rounded bg-[#0b1f4b] text-white text-xs font-semibold hover:bg-[#14306e]"
+                  >
+                    View Submission Summary
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPayOutcome(null)}
+                    className="px-4 py-2 rounded border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+                  >
+                    Done
+                  </button>
                 </div>
               </div>
             )}
-          </Modal>
-        </div>
-      )}
+
+            {payOutcome?.kind === 'error' && (
+              <div className="bg-red-50 border border-red-200 rounded-lg p-6 space-y-3">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="w-6 h-6 text-red-700 shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-lg font-bold text-red-900">Payment Submission Unsuccessful</h3>
+                    <p className="text-sm text-red-800 mt-1">{payOutcome.error}</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setPayOutcome(null)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-red-700 text-white font-semibold hover:bg-red-800"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Review &amp; Retry
+                  </button>
+                  <span className="text-slate-600">Your entered details have been kept in the form below.</span>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-6 space-y-3">
+                <div>
+                  <h2 className="text-xl font-bold text-[#0b1f4b]">Fee Invoices</h2>
+                  <p className="text-xs text-slate-500">All tuition and academic fee invoices assigned to your account.</p>
+                </div>
+                {invoices.length ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
+                        <tr>
+                          <th className="py-2 text-left">Invoice</th>
+                          <th className="py-2 text-left">Fee Type</th>
+                          <th className="py-2 text-right">Amount</th>
+                          <th className="py-2 text-right">Paid</th>
+                          <th className="py-2 text-left">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {invoices.map((inv: any) => (
+                          <tr key={inv._id}>
+                            <td className="py-2.5 font-mono text-xs whitespace-nowrap">
+                              {inv.invoiceNumber}
+                              {inv.dueDate && <div className="text-[11px] font-sans text-slate-500">Due {formatDate(inv.dueDate)}</div>}
+                            </td>
+                            <td className="py-2.5">
+                              <div className="font-medium text-[#0b1f4b]">{inv.feeType}</div>
+                              <div className="text-xs text-slate-500">{inv.description}</div>
+                            </td>
+                            <td className="py-2.5 text-right tabular-nums whitespace-nowrap">{formatMoney(inv.amount, inv.currency)}</td>
+                            <td className="py-2.5 text-right tabular-nums whitespace-nowrap">
+                              {formatMoney(inv.amountPaid, inv.currency)}
+                              {Number(inv.pendingAmount || 0) > 0 && (
+                                <div className="text-[11px] text-amber-700">+{formatMoney(inv.pendingAmount, inv.currency)} pending</div>
+                              )}
+                            </td>
+                            <td className="py-2.5"><StatusText status={inv.status} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <EmptyState
+                    title="No Invoices Issued Yet"
+                    description="Your tuition and fee invoices will appear here once issued by the Finance Office."
+                  />
+                )}
+              </div>
+
+              <div className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-6 space-y-4 self-start">
+                <div>
+                  <h2 className="text-xl font-bold text-[#0b1f4b]">Submit Fee Payment</h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Online payment references are verified by the Finance Office before your invoice balance is updated.
+                  </p>
+                </div>
+
+                {!payableInvoices.length ? (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 flex items-start gap-3">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                    <div className="text-xs text-emerald-900">
+                      <div className="font-semibold text-sm">No Outstanding Invoices</div>
+                      <p className="mt-1 text-emerald-800">
+                        {invoices.length
+                          ? 'All issued invoices on your account have been settled or waived.'
+                          : 'There are currently no fee invoices requiring payment.'}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handlePaySubmit} className="space-y-4">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Select Invoice
+                      <select
+                        name="invoiceId"
+                        required
+                        value={activeInvId}
+                        onChange={(e) => {
+                          setPayInvoiceId(e.target.value);
+                          setPayOutcome(null);
+                        }}
+                        className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm bg-white"
+                      >
+                        {payableInvoices.map((i: any) => {
+                          const rem = Math.max(0, Number(i.amount || 0) - Number(i.amountPaid || 0));
+                          return (
+                            <option key={i._id} value={i._id}>
+                              {i.invoiceNumber} — {i.feeType} (Balance {formatMoney(rem, i.currency)})
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </label>
+
+                    {selectedInv && (
+                      <div className="bg-[#fbf8ef] border border-[#e6dcc0] rounded p-3 text-xs space-y-1">
+                        <div className="flex justify-between">
+                          <span className="text-slate-600">Invoice Total</span>
+                          <span className="font-semibold tabular-nums">{formatMoney(selectedInv.amount, invCurrency)}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-600">Remaining Balance</span>
+                          <span className="font-semibold text-[#0b1f4b] tabular-nums">{formatMoney(remainingForSelected, invCurrency)}</span>
+                        </div>
+                        {pendingForSelected > 0 && (
+                          <div className="flex justify-between text-amber-800">
+                            <span>Already Pending Review</span>
+                            <span className="font-semibold tabular-nums">{formatMoney(pendingForSelected, invCurrency)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between border-t border-[#e6dcc0] pt-1">
+                          <span className="text-slate-700 font-medium">Available to Submit</span>
+                          <span className="font-bold text-[#0b1f4b] tabular-nums">{formatMoney(maxSubmittable, invCurrency)}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    <label className="block text-xs font-medium text-slate-700">
+                      Amount ({invCurrency})
+                      <div className="mt-1 flex gap-2">
+                        <input
+                          name="amount"
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          max={maxSubmittable > 0 ? maxSubmittable : undefined}
+                          required
+                          value={payAmount}
+                          onChange={(e) => setPayAmount(e.target.value)}
+                          placeholder="0.00"
+                          className="flex-1 rounded border border-slate-300 px-3 py-2 text-sm tabular-nums"
+                        />
+                        {maxSubmittable > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setPayAmount(maxSubmittable.toFixed(2))}
+                            className="px-3 py-2 rounded border border-slate-300 text-xs font-semibold text-[#0b1f4b] hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            Pay Full
+                          </button>
+                        )}
+                      </div>
+                    </label>
+
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-medium text-slate-700">Payment Method</div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {METHODS.map((m) => {
+                          const active = payMethod === m.value;
+                          return (
+                            <button
+                              key={m.value}
+                              type="button"
+                              onClick={() => setPayMethod(m.value)}
+                              className={`text-left p-2.5 rounded border text-xs transition-colors ${
+                                active
+                                  ? 'border-[#0b1f4b] bg-[#0b1f4b] text-white'
+                                  : 'border-slate-200 bg-white text-slate-800 hover:border-slate-400'
+                              }`}
+                            >
+                              <div className="font-semibold leading-tight">{m.label}</div>
+                              <div className={`text-[11px] mt-0.5 ${active ? 'text-slate-200' : 'text-slate-500'}`}>{m.desc}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <label className="block text-xs font-medium text-slate-700">
+                      Bank / Gateway Transaction Reference
+                      <input
+                        name="transactionRef"
+                        required
+                        minLength={2}
+                        maxLength={200}
+                        value={payRef}
+                        onChange={(e) => setPayRef(e.target.value)}
+                        placeholder="e.g. TXN-2026-884920"
+                        className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm font-mono"
+                      />
+                    </label>
+
+                    <button
+                      type="submit"
+                      disabled={paySubmitting || maxSubmittable <= 0}
+                      className="w-full py-2.5 rounded bg-[#0b1f4b] text-white text-xs font-semibold hover:bg-[#14306e] disabled:opacity-50"
+                    >
+                      {paySubmitting
+                        ? 'Submitting Payment Reference...'
+                        : maxSubmittable <= 0
+                          ? 'Full Balance Pending Verification'
+                          : 'Submit Payment for Verification'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-3">
+              <div>
+                <h2 className="text-xl font-bold text-[#0b1f4b]">Payment History &amp; Receipts</h2>
+                <p className="text-xs text-slate-500">Track submitted payments, Finance Office review outcomes, and printable receipts.</p>
+              </div>
+              {payments.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
+                      <tr>
+                        <th className="py-2 text-left">Receipt No.</th>
+                        <th className="py-2 text-left">Date</th>
+                        <th className="py-2 text-left">Reference</th>
+                        <th className="py-2 text-left">Method</th>
+                        <th className="py-2 text-right">Amount</th>
+                        <th className="py-2 text-left">Status</th>
+                        <th className="py-2 text-right">Receipt</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {payments.map((p: any) => (
+                        <tr key={p._id}>
+                          <td className="py-2.5 font-mono text-xs whitespace-nowrap">{p.receiptNumber}</td>
+                          <td className="py-2.5 text-xs text-slate-600 whitespace-nowrap">{formatDate(p.createdAt)}</td>
+                          <td className="py-2.5 font-mono text-xs break-all">
+                            {p.transactionRef}
+                            {p.status === 'Failed' && p.notes && (
+                              <div className="font-sans text-[11px] text-red-700 mt-0.5">{p.notes}</div>
+                            )}
+                          </td>
+                          <td className="py-2.5 text-xs whitespace-nowrap">{p.method}</td>
+                          <td className="py-2.5 text-right tabular-nums whitespace-nowrap font-medium">{formatMoney(p.amount, p.currency)}</td>
+                          <td className="py-2.5"><StatusText status={p.status} /></td>
+                          <td className="py-2.5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => setReceiptModal(p)}
+                              className="text-xs font-semibold text-[#2447a8] hover:underline"
+                            >
+                              {p.status === 'Verified' ? 'View Receipt' : 'View Details'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <EmptyState
+                  title="No Payments Submitted"
+                  description="When you submit a fee payment reference, its status and receipt will appear here."
+                />
+              )}
+            </div>
+
+            <Modal
+              open={Boolean(receiptModal)}
+              title={receiptModal?.status === 'Verified' ? 'Official GGI Payment Receipt' : 'Payment Transaction Summary'}
+              onClose={() => setReceiptModal(null)}
+            >
+              {receiptModal && (() => {
+                const inv = invoices.find((i) => String(i._id) === String(receiptModal.invoiceId));
+                return (
+                  <div className="space-y-4 text-sm">
+                    <div className="border-b-2 border-[#c9a227] pb-3 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="font-serif text-lg font-bold text-[#0b1f4b]">Global Graduate Institute (GGI)</div>
+                        <div className="text-xs text-slate-500">Finance Office · Official Transaction Record</div>
+                      </div>
+                      <StatusText status={receiptModal.status} />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-[#fbf8ef] border border-[#e6dcc0] rounded-lg p-4">
+                      <div>
+                        <div className="text-slate-500">Receipt Number</div>
+                        <div className="font-mono font-semibold text-[#0b1f4b] mt-0.5">{receiptModal.receiptNumber}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Amount ({receiptModal.currency || 'USD'})</div>
+                        <div className="text-base font-bold text-[#0b1f4b] tabular-nums">{formatMoney(receiptModal.amount, receiptModal.currency)}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Invoice Number</div>
+                        <div className="font-mono text-slate-800 mt-0.5">{inv?.invoiceNumber || '—'}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Fee Category</div>
+                        <div className="text-slate-800 mt-0.5">{inv?.feeType || '—'}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Payment Method</div>
+                        <div className="text-slate-800 mt-0.5">{receiptModal.method}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Transaction Reference</div>
+                        <div className="font-mono text-slate-800 mt-0.5 break-all">{receiptModal.transactionRef}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Submitted Date</div>
+                        <div className="text-slate-800 mt-0.5">{formatDate(receiptModal.createdAt)}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Verified Date</div>
+                        <div className="text-slate-800 mt-0.5">{receiptModal.verifiedAt ? formatDate(receiptModal.verifiedAt) : 'Pending Finance Review'}</div>
+                      </div>
+                    </div>
+                    {receiptModal.notes && (
+                      <div className="border border-slate-200 rounded p-3 text-xs">
+                        <div className="font-semibold text-slate-700 mb-1">Finance Office Notes</div>
+                        <p className="text-slate-600">{receiptModal.notes}</p>
+                      </div>
+                    )}
+                    <div className="flex justify-end gap-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[#0b1f4b] text-white text-xs font-semibold hover:bg-[#14306e]"
+                      >
+                        <Printer className="w-3.5 h-3.5" /> Print Receipt
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+            </Modal>
+          </div>
+        );
+      })()}
 
       {/* 15. NOTIFICATIONS */}
       {tab === 'notifications' && (
@@ -1214,10 +1620,14 @@ export function StudentPortal({
       {tab === 'support' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              runAction(() => api('/support/tickets', Object.fromEntries(new FormData(e.currentTarget))), 'Support ticket created.');
-              e.currentTarget.reset();
+              const form = e.currentTarget;
+              const ok = await runAction(
+                () => api('/support/tickets', Object.fromEntries(new FormData(form))),
+                'Support ticket created.'
+              );
+              if (ok) form.reset();
             }}
             className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-6 space-y-3"
           >
@@ -1257,10 +1667,14 @@ export function StudentPortal({
       {tab === 'transcripts' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              runAction(() => api('/student/transcript-requests', Object.fromEntries(new FormData(e.currentTarget))), 'Transcript request submitted to Academic Registry.');
-              e.currentTarget.reset();
+              const form = e.currentTarget;
+              const ok = await runAction(
+                () => api('/student/transcript-requests', Object.fromEntries(new FormData(form))),
+                'Transcript request submitted to Academic Registry.'
+              );
+              if (ok) form.reset();
             }}
             className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-6 space-y-3"
           >

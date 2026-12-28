@@ -86,7 +86,7 @@ export async function ensureSeedData(force = false) {
           supportEmail: OFFICIAL_EMAIL,
           phone: '',
           address: 'Academic Senate House, Global Online Campus',
-          applicationFee: 75,
+          applicationFee: 0,
           currency: 'USD',
           notice:
             'Institutional programmes, regulatory status, and governance notices are maintained directly by authorised GGI administrators.',
@@ -107,6 +107,10 @@ export async function ensureSeedData(force = false) {
     }
     if (String(inst.phone || '').trim() === LEGACY_PLACEHOLDER_PHONE) {
       inst.phone = '';
+      changed = true;
+    }
+    if (inst.applicationFee === 75 || inst.applicationFee === undefined || inst.applicationFee === null) {
+      inst.applicationFee = 0;
       changed = true;
     }
     if (changed) {

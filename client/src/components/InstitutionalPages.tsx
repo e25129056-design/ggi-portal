@@ -172,7 +172,9 @@ export function InstitutionalPages({
                 <div key={s._id} className="p-4 rounded border border-slate-200 bg-[#fbf8ef]">
                   <div className="text-xs font-mono text-slate-500">{s.code || 'SCHOOL'}</div>
                   <h3 className="text-base font-bold text-[#0b1f4b] mt-0.5">{s.name}</h3>
-                  <p className="text-xs text-slate-600 mt-1">Leadership: Office of the Dean</p>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Leadership: {!s.deanName || /configurable/i.test(s.deanName) ? 'Office of the Dean — [Named appointment to be added by GGI]' : s.deanName}
+                  </p>
                 </div>
               ))}
             </div>
@@ -274,7 +276,9 @@ export function InstitutionalPages({
                 'Completed online application form via the GGI Admissions Portal.',
                 'Academic transcripts and qualification certificate (PDF, DOC, JPG, or PNG, up to 5 MB per file).',
                 'Personal & research statement (minimum 20 words, detailing goals and background).',
-                'Settlement of the non-refundable application assessment fee via the finance desk.',
+                Number(inst.applicationFee || 0) > 0
+                  ? 'Settlement of the non-refundable application assessment fee via the finance desk.'
+                  : 'No application fee required — online applications are free to submit.',
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2.5">
                   <FileCheck2 className="w-4 h-4 text-[#2447a8] shrink-0 mt-0.5" />
@@ -339,10 +343,14 @@ export function InstitutionalPages({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
           <div className="bg-white border border-slate-200 rounded-lg p-6">
-            <div className="text-xs font-mono text-[#2447a8]">Application Assessment Fee</div>
-            <div className="mt-1 text-3xl font-bold text-[#0b1f4b] tabular-nums">{formatMoney(inst.applicationFee, inst.currency)}</div>
+            <div className="text-xs font-mono text-[#2447a8]">Application Fee</div>
+            <div className="mt-1 text-3xl font-bold text-[#0b1f4b] tabular-nums">
+              {Number(inst.applicationFee || 0) > 0 ? formatMoney(inst.applicationFee, inst.currency) : 'Free'}
+            </div>
             <p className="mt-2 text-xs text-slate-600 leading-relaxed">
-              Non-refundable fee per application cycle, settled via the institutional finance desk upon submission.
+              {Number(inst.applicationFee || 0) > 0
+                ? 'Non-refundable fee per application cycle, settled via the institutional finance desk upon submission.'
+                : 'There is no application fee to apply to any GGI postgraduate programme. Submit your online application at no cost.'}
             </p>
           </div>
           <div className="bg-white border border-slate-200 rounded-lg p-6">
@@ -389,7 +397,7 @@ export function InstitutionalPages({
             </table>
           </div>
           <p className="text-xs text-slate-600">
-            Global Graduate Institute does not advertise free tuition. Any future approved tuition revisions or instalment arrangements are confirmed in writing on your official offer letter and student invoice. See{' '}
+            Global Graduate Institute does not advertise free tuition. Any future approved tuition revisions, refund terms, or instalment arrangements are confirmed in writing on your official offer letter and student invoice [GGI to confirm formal refund &amp; instalment schedule]. See{' '}
             <a href="/scholarships" onClick={navLink('scholarships')} className="text-[#2447a8] font-medium hover:underline">
               Scholarships &amp; Financial Assistance
             </a>{' '}
