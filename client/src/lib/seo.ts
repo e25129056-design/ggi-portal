@@ -14,7 +14,7 @@ export interface SeoConfig {
 
 const OFFICIAL_EMAIL = 'globalgraduationinstitute@gmail.com';
 const SOCIAL_IMAGE_PATH = '/assets/images/hero_campus_graduates_1797275953593.jpg';
-const LOGO_IMAGE_PATH = '/favicon-192x192.png';
+const LOGO_IMAGE_PATH = '/favicon.png';
 
 function setMetaTag(attrName: 'name' | 'property', key: string, content: string) {
   let el = document.querySelector(`meta[${attrName}="${key}"]`);

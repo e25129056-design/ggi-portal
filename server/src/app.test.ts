@@ -1888,10 +1888,13 @@ test('crawlable SEO invariants: all 25 public routes serve unique title, descrip
       assert.equal(websites[0].alternateName, 'GGI');
       assert.ok(String(websites[0].url).endsWith('/'), 'WebSite url must end with /');
       assert.equal(orgs.length, 1, 'Homepage must contain exactly 1 EducationalOrganization JSON-LD node');
-      assert.ok(String(orgs[0].logo).endsWith('/favicon-192x192.png'), 'EducationalOrganization.logo must reference /favicon-192x192.png');
+      assert.ok(String(orgs[0].logo).endsWith('/favicon.png'), 'EducationalOrganization.logo must reference /favicon.png');
+      assert.match(html, /<link\s+rel="icon"\s+type="image\/png"\s+href="\/favicon\.png"\s+sizes="192x192"\s*\/?>/i);
+      assert.doesNotMatch(html, /data:image\/svg\+xml/i, 'Homepage must not use embedded SVG data URI favicon');
 
       // Ensure favicon assets are publicly served without auth or noindex
       for (const [favPath, expectedType] of [
+        ['/favicon.png', /image\/png/i],
         ['/favicon.ico', /icon/i],
         ['/favicon.svg', /svg/i],
         ['/favicon-48x48.png', /image\/png/i],

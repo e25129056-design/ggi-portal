@@ -578,7 +578,8 @@ function renderRouteHtml(baseHtml, route) {
   assert.equal(webSiteNodes[0].alternateName, 'GGI', `${route.path}: WebSite alternateName mismatch`);
   assert.ok(String(webSiteNodes[0].url).endsWith('/'), `${route.path}: WebSite url must end with /`);
   assert.equal(orgNodes.length, 1, `${route.path}: #ggi-org-jsonld must have exactly 1 EducationalOrganization node`);
-  assert.ok(String(orgNodes[0].logo).endsWith('/favicon-192x192.png'), `${route.path}: EducationalOrganization logo mismatch`);
+  assert.ok(String(orgNodes[0].logo).endsWith('/favicon.png'), `${route.path}: EducationalOrganization logo mismatch`);
+  assert.match(html, /<link\s+rel="icon"\s+type="image\/png"\s+href="\/favicon\.png"\s+sizes="192x192"\s*\/?>/i, `${route.path}: missing /favicon.png link`);
   assert.equal((html.match(/"@type"\s*:\s*"WebSite"/gi) || []).length, 1, `${route.path}: entire page must have exactly 1 WebSite node`);
   assert.match(html, /<meta\s+property="og:site_name"\s+content="Global Graduate Institute"\s*\/?>/i, `${route.path}: og:site_name must be Global Graduate Institute`);
   assert.equal((html.match(/<h1(\s|>)/gi) || []).length, 1, `${route.path}: must have exactly 1 <h1>`);
